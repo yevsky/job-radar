@@ -1,9 +1,55 @@
 import { useState, type FormEvent } from 'react'
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, NavLink, useLocation, useNavigate } from 'react-router-dom'
 
 import { API_MODE } from '@/api/config'
 
 import { useAuth } from './AuthContext'
+
+/** What a signed-out visitor learns about the app, shown beside the form. */
+const FEATURES = [
+  {
+    title: 'Search several sources at once',
+    text: 'Closed offers and offers far from your level are filtered out.',
+  },
+  {
+    title: 'AI summary and a 0–100 match score',
+    text: 'Each offer is compared with your profile and your PDF CV.',
+  },
+  {
+    title: 'A board from saved to accepted',
+    text: 'Notes, interview dates and a calendar for every application.',
+  },
+  {
+    title: 'An assistant that asks before it acts',
+    text: 'Ask about your job search in plain language.',
+  },
+]
+
+function Intro() {
+  return (
+    <section className="auth-intro">
+      <div className="row" style={{ gap: 12 }}>
+        <img src="/radar.svg" alt="" className="brand-mark" />
+        <div className="brand-name">JobRadar</div>
+      </div>
+      <h1>Your job search, organised</h1>
+      <p className="auth-lead">
+        Search job sources, let AI read the postings and track every application on one board.
+      </p>
+      <ol className="auth-features">
+        {FEATURES.map((f, i) => (
+          <li key={f.title}>
+            <span className="auth-num">{i + 1}</span>
+            <div>
+              <strong>{f.title}</strong>
+              <p className="small muted">{f.text}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
 
 function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   const { user, login, register } = useAuth()
@@ -35,13 +81,17 @@ function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   const isLogin = mode === 'login'
   return (
     <main className="auth">
+      <Intro />
       <form className="card stack" onSubmit={submit}>
-        <div className="row" style={{ gap: 12 }}>
-          <img src="/radar.svg" alt="" className="brand-mark" />
-          <div>
-            <div className="brand-name">JobRadar</div>
-          </div>
-        </div>
+        {/* keep the place the user came from when switching between the two forms */}
+        <nav className="auth-switch" aria-label="Sign in or create an account">
+          <NavLink to="/login" state={location.state} replace>
+            Sign in
+          </NavLink>
+          <NavLink to="/register" state={location.state} replace>
+            Create account
+          </NavLink>
+        </nav>
         <h2>{isLogin ? 'Welcome back' : 'Create your account'}</h2>
         {API_MODE === 'mock' && (
           <p className="notice">Demo mode: any email and password will work.</p>
