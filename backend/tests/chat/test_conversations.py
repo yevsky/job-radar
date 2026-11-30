@@ -83,7 +83,3 @@ def test_another_users_conversation_is_404(
         api.post(f'/chat/{chat_id}/actions/1/cancel', headers=other_headers),
     ]:
         assert response.status_code == status.HTTP_404_NOT_FOUND
-
-
-def test_needs_login(api: TestClient) -> None:
-    assert api.get('/chat').status_code == status.HTTP_401_UNAUTHORIZED

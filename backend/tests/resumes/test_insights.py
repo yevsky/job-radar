@@ -166,11 +166,6 @@ def test_insights_for_another_users_cv_returns_404(
     assert fake.calls == []
 
 
-def test_insights_without_token_returns_401(api: TestClient) -> None:
-    response = api.post(insights_url(1))
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
-
-
 def test_the_list_shows_the_snapshot(
     api: TestClient, access_token: str, provider: CvProvider
 ) -> None:

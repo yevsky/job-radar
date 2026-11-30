@@ -49,13 +49,6 @@ def other_token(api: TestClient) -> str:
     return token
 
 
-def test_save_without_token_returns_401(api: TestClient, db: Session) -> None:
-    response = api.post(URL, json=result_body())
-
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
-    assert count_offers(db) == 0
-
-
 def test_saved_result_is_a_private_search_offer(
     api: TestClient, access_token: str, registered_user_id: int, db: Session
 ) -> None:

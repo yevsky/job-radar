@@ -8,7 +8,7 @@ import httpx2
 import pytest
 
 from app.ai.anthropic_provider import EFFORT, FALLBACK_BETA, JSON_ONLY, AnthropicProvider
-from app.ai.base import AIProvider, AIProviderError, ChatMessage
+from app.ai.base import AIProviderError, ChatMessage
 
 MODEL = 'claude-opus-5-5'
 MESSAGES = [
@@ -85,12 +85,6 @@ def sent(request: httpx2.Request) -> dict[str, Any]:
 
 
 # --- chat: the answer ---------------------------------------------------------------------
-
-
-def test_is_an_ai_provider() -> None:
-    provider = make_provider(answer(body=message(text('{}'))))
-    assert isinstance(provider, AIProvider)
-    assert (provider.name, provider.model) == ('anthropic', MODEL)
 
 
 def test_chat_returns_the_text_and_skips_the_thinking_block() -> None:

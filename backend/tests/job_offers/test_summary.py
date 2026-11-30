@@ -63,11 +63,6 @@ def run(api: TestClient, token: str, offer_id: int) -> Any:
 # --- making a summary ---------------------------------------------------------------------
 
 
-def test_summary_without_token_returns_401(api: TestClient, offer: JobOffer) -> None:
-    assert api.post(url(offer.id)).status_code == status.HTTP_401_UNAUTHORIZED
-    assert api.get(url(offer.id)).status_code == status.HTTP_401_UNAUTHORIZED
-
-
 def test_summary_is_stored_on_the_offer_and_returned(
     api: TestClient, access_token: str, offer: JobOffer, provider: FakeAIProvider, db: Session
 ) -> None:

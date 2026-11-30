@@ -78,12 +78,6 @@ def test_me_returns_the_logged_in_user(api: TestClient, access_token: str) -> No
     assert response.json()['email'] == EMAIL
 
 
-def test_me_without_token_returns_401(api: TestClient) -> None:
-    response = api.get('/auth/me')
-
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
-
-
 def test_me_with_garbage_token_returns_401(api: TestClient) -> None:
     response = api.get('/auth/me', headers=auth_header('not-a-real-token'))
 

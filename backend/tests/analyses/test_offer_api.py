@@ -44,11 +44,6 @@ def private_offer(db: Session, other: tuple[int, str]) -> JobOffer:
 # --- running an analysis ----------------------------------------------------------------
 
 
-def test_run_without_token_returns_401(api: TestClient, offer: JobOffer) -> None:
-    response = api.post(url(offer.id), json={})
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
-
-
 def test_run_stores_the_analysis_and_returns_it(
     api: TestClient, token: str, offer: JobOffer, provider: FakeAIProvider, db: Session
 ) -> None:

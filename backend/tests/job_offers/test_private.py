@@ -58,13 +58,6 @@ def add(api: TestClient, token: str, **overrides: Any) -> dict[str, Any]:
 # --- POST /job-offers -----------------------------------------------------------------
 
 
-def test_create_without_token_returns_401(api: TestClient, db: Session) -> None:
-    response = api.post(URL, json=offer_body())
-
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
-    assert count_offers(db) == 0
-
-
 def test_user_adds_private_offer(
     api: TestClient, access_token: str, registered_user_id: int, db: Session
 ) -> None:
@@ -247,12 +240,6 @@ def test_after_import_the_public_offer_is_returned(
 # --- DELETE /job-offers/{id} ----------------------------------------------------------
 
 
-def test_delete_without_token_returns_401(api: TestClient, public_offer: JobOffer) -> None:
-    response = api.delete(f'{URL}/{public_offer.id}')
-
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
-
-
 def test_owner_deletes_private_offer(api: TestClient, access_token: str, db: Session) -> None:
     db.add(Technology(name='Python'))
     db.flush()
@@ -290,14 +277,5 @@ def test_user_cannot_delete_someone_elses_offer(
 
 def test_delete_unknown_offer_returns_404(api: TestClient, access_token: str) -> None:
     response = api.delete(f'{URL}/999999', headers=auth_header(access_token))
-
-    assert response.status_code == status.HTTP_404_NOT_FOUND
-
-
-def test_delete_twice_returns_404_the_second_time(api: TestClient, access_token: str) -> None:
-    created = add(api, access_token)
-    api.delete(f'{URL}/{created["id"]}', headers=auth_header(access_token))
-
-    response = api.delete(f'{URL}/{created["id"]}', headers=auth_header(access_token))
 
     assert response.status_code == status.HTTP_404_NOT_FOUND

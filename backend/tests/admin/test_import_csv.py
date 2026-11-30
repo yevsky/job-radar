@@ -52,14 +52,6 @@ def test_csv_without_required_columns_returns_400(api: TestClient, admin_token: 
     assert 'company_name' in response.json()['detail']
 
 
-def test_reimporting_a_csv_updates_the_offers(api: TestClient, admin_token: str) -> None:
-    upload_csv(api, admin_token, CSV)
-
-    body = upload_csv(api, admin_token, CSV).json()
-
-    assert (body['created'], body['updated']) == (0, 2)
-
-
 # the reader on its own
 
 

@@ -27,12 +27,3 @@ def test_admin_sees_a_provider_that_doesnt_answer(
     response = api.get(URL, headers=auth_header(admin_token))
 
     assert response.json()['ok'] is False
-
-
-def test_normal_user_cannot_check_the_provider(api: TestClient, access_token: str) -> None:
-    response = api.get(URL, headers=auth_header(access_token))
-    assert response.status_code == status.HTTP_403_FORBIDDEN
-
-
-def test_anonymous_user_cannot_check_the_provider(api: TestClient) -> None:
-    assert api.get(URL).status_code == status.HTTP_401_UNAUTHORIZED

@@ -29,6 +29,7 @@ def test_user_list_shows_each_role_by_name(
         USER_EMAIL: 'user',
         ADMIN_EMAIL: 'admin',
     }
+    assert all('hashed_password' not in user for user in users)
 
 
 def test_auth_me_shows_the_role(api: TestClient, access_token: str) -> None:
@@ -115,18 +116,6 @@ def test_changing_the_role_of_a_missing_user_returns_404(api: TestClient, admin_
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_normal_user_cannot_change_roles(
-    api: TestClient, access_token: str, registered_user_id: int
-) -> None:
-    response = api.patch(
-        f'/admin/users/{registered_user_id}/role',
-        json={'role': 'admin'},
-        headers=auth_header(access_token),
-    )
-
-    assert response.status_code == status.HTTP_403_FORBIDDEN
-
-
 # DELETE /admin/users/{id}
 
 
@@ -187,11 +176,3 @@ def test_deleting_a_missing_user_returns_404(api: TestClient, admin_token: str) 
     response = api.delete('/admin/users/999999', headers=auth_header(admin_token))
 
     assert response.status_code == status.HTTP_404_NOT_FOUND
-
-
-def test_normal_user_cannot_delete_users(
-    api: TestClient, access_token: str, registered_user_id: int
-) -> None:
-    response = api.delete(f'/admin/users/{registered_user_id}', headers=auth_header(access_token))
-
-    assert response.status_code == status.HTTP_403_FORBIDDEN

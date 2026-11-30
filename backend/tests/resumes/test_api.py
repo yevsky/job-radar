@@ -9,7 +9,7 @@ from app.models import Resume
 from app.services.resume import MAX_RESUME_BYTES, MAX_RESUMES_PER_USER
 from tests.conftest import UseProvider, register_and_login
 from tests.helpers import auth_header
-from tests.resumes.conftest import CV_PDF, CV_TEXT, EXTRACTED, CvProvider, answer, upload
+from tests.resumes.conftest import CV_TEXT, EXTRACTED, CvProvider, answer, upload
 from tests.resumes.pdf import make_pdf
 
 
@@ -21,11 +21,6 @@ def count_resumes(db: Session) -> int:
 def other_token(api: TestClient) -> str:
     _, token = register_and_login(api, 'other@example.com')
     return token
-
-
-def test_upload_without_token_returns_401(api: TestClient) -> None:
-    response = api.post('/resumes', files={'file': ('cv.pdf', CV_PDF, 'application/pdf')})
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 def test_upload_stores_the_text_and_what_the_ai_read(

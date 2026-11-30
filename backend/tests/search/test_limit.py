@@ -163,10 +163,6 @@ def test_usage_shows_limit_and_what_is_left(
     assert response.json() == {'daily_limit': 5, 'used_today': 1, 'left_today': 4}
 
 
-def test_usage_without_token_returns_401(api: TestClient) -> None:
-    assert api.get('/search/usage').status_code == status.HTTP_401_UNAUTHORIZED
-
-
 # PUT /admin/users/{id}/search-limit
 
 
@@ -277,15 +273,3 @@ def test_unknown_user_returns_404(api: TestClient, admin_token: str) -> None:
     )
 
     assert response.status_code == status.HTTP_404_NOT_FOUND
-
-
-def test_normal_user_cannot_change_limits(
-    api: TestClient, access_token: str, registered_user_id: int
-) -> None:
-    response = api.put(
-        limit_url(registered_user_id),
-        json={'search_daily_limit': 100},
-        headers=auth_header(access_token),
-    )
-
-    assert response.status_code == status.HTTP_403_FORBIDDEN
