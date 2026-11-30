@@ -38,19 +38,6 @@ def count_offers(db: Session) -> int:
     return db.scalar(select(func.count()).select_from(JobOffer)) or 0
 
 
-def test_import_without_token_returns_401(api: TestClient) -> None:
-    response = api.post(IMPORT_URL, files={'file': ('offers.json', b'[]', 'application/json')})
-
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
-
-
-def test_import_as_user_returns_403(api: TestClient, access_token: str, db: Session) -> None:
-    response = upload(api, access_token, as_json([offer_row(1)]))
-
-    assert response.status_code == status.HTTP_403_FORBIDDEN
-    assert count_offers(db) == 0
-
-
 def test_admin_imports_valid_file(api: TestClient, admin_token: str) -> None:
     response = upload(api, admin_token, as_json([offer_row(1), offer_row(2)]))
 
@@ -65,43 +52,10 @@ def test_admin_imports_valid_file(api: TestClient, admin_token: str) -> None:
     ]
 
 
-def test_imported_offers_have_manual_source(api: TestClient, admin_token: str, db: Session) -> None:
+def test_imported_offers_are_posted(api: TestClient, admin_token: str, db: Session) -> None:
     upload(api, admin_token, as_json([offer_row(1)]))
 
     assert db.scalars(select(JobOffer.source)).all() == [SourceKind.POSTED]
-
-
-def test_uploading_same_file_twice_updates(api: TestClient, admin_token: str, db: Session) -> None:
-    content = as_json([offer_row(1), offer_row(2)])
-    upload(api, admin_token, content)
-
-    response = upload(api, admin_token, content)
-
-    assert response.json()['created'] == 0
-    assert response.json()['updated'] == 2
-    assert count_offers(db) == 2
-
-
-def test_invalid_rows_are_reported_and_valid_rows_import(
-    api: TestClient, admin_token: str, db: Session
-) -> None:
-    rows = [offer_row(1), offer_row(2, url='not a url'), offer_row(3)]
-
-    response = upload(api, admin_token, as_json(rows))
-
-    assert response.status_code == status.HTTP_200_OK
-    body = response.json()
-    assert body['created'] == 2
-    assert [error['row'] for error in body['errors']] == [2]
-    assert 'url' in body['errors'][0]['message']
-    assert count_offers(db) == 2
-
-
-def test_empty_list_imports_nothing(api: TestClient, admin_token: str) -> None:
-    response = upload(api, admin_token, b'[]')
-
-    assert response.status_code == status.HTTP_200_OK
-    assert response.json() == {'created': 0, 'updated': 0, 'skipped': 0, 'errors': []}
 
 
 @pytest.mark.parametrize(

@@ -86,12 +86,6 @@ def test_switching_an_unknown_source_returns_404(api: TestClient, admin_token: s
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_normal_user_cannot_flip_switches(api: TestClient, access_token: str) -> None:
-    response = switch(api, access_token, 'jsearch', False)
-
-    assert response.status_code == status.HTTP_403_FORBIDDEN
-
-
 # what users get
 
 

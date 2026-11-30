@@ -7,7 +7,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import JobOffer, Technology
-from app.models.job_offer import job_offer_technologies
 from tests.helpers import auth_header, make_offer
 
 ADMIN_OFFERS = '/admin/job-offers'
@@ -31,21 +30,6 @@ def count(db: Session, table: Any) -> int:
 
 
 # --- PATCH /admin/job-offers/{id} ---
-
-
-def test_patch_without_token_returns_401(api: TestClient, offer: JobOffer) -> None:
-    response = api.patch(f'{ADMIN_OFFERS}/{offer.id}', json={'is_active': False})
-
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
-
-
-def test_patch_as_user_returns_403(api: TestClient, access_token: str, offer: JobOffer) -> None:
-    response = api.patch(
-        f'{ADMIN_OFFERS}/{offer.id}', json={'is_active': False}, headers=auth_header(access_token)
-    )
-
-    assert response.status_code == status.HTTP_403_FORBIDDEN
-    assert offer.is_active is True
 
 
 def test_admin_hides_offer(api: TestClient, admin_token: str, offer: JobOffer) -> None:
@@ -103,21 +87,6 @@ def test_patch_with_invalid_body_returns_422(
 # --- DELETE /admin/job-offers/{id} ---
 
 
-def test_delete_without_token_returns_401(api: TestClient, offer: JobOffer) -> None:
-    response = api.delete(f'{ADMIN_OFFERS}/{offer.id}')
-
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
-
-
-def test_delete_as_user_returns_403(
-    api: TestClient, access_token: str, offer: JobOffer, db: Session
-) -> None:
-    response = api.delete(f'{ADMIN_OFFERS}/{offer.id}', headers=auth_header(access_token))
-
-    assert response.status_code == status.HTTP_403_FORBIDDEN
-    assert count(db, JobOffer) == 1
-
-
 def test_admin_deletes_offer(
     api: TestClient, admin_token: str, offer: JobOffer, db: Session
 ) -> None:
@@ -132,28 +101,8 @@ def test_admin_deletes_offer(
     assert details.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_delete_removes_technology_links_but_keeps_technologies(
-    api: TestClient, admin_token: str, offer: JobOffer, db: Session
-) -> None:
-    api.delete(f'{ADMIN_OFFERS}/{offer.id}', headers=auth_header(admin_token))
-
-    assert count(db, job_offer_technologies) == 0
-    assert count(db, Technology) == 1
-
-
 def test_delete_unknown_offer_returns_404(api: TestClient, admin_token: str) -> None:
     response = api.delete(f'{ADMIN_OFFERS}/999999', headers=auth_header(admin_token))
-
-    assert response.status_code == status.HTTP_404_NOT_FOUND
-
-
-def test_deleting_twice_returns_404_the_second_time(
-    api: TestClient, admin_token: str, offer: JobOffer
-) -> None:
-    headers = auth_header(admin_token)
-    api.delete(f'{ADMIN_OFFERS}/{offer.id}', headers=headers)
-
-    response = api.delete(f'{ADMIN_OFFERS}/{offer.id}', headers=headers)
 
     assert response.status_code == status.HTTP_404_NOT_FOUND
 

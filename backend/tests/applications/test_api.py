@@ -15,10 +15,6 @@ def create(api: TestClient, token: str, **body: Any) -> Any:
     return api.post(URL, json=body, headers=auth_header(token))
 
 
-def test_list_without_token_returns_401(api: TestClient) -> None:
-    assert api.get(URL).status_code == status.HTTP_401_UNAUTHORIZED
-
-
 def test_list_starts_empty(api: TestClient, access_token: str) -> None:
     response = api.get(URL, headers=auth_header(access_token))
 

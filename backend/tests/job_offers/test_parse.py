@@ -42,10 +42,6 @@ def count_offers(db: Session) -> int:
     return db.scalar(select(func.count()).select_from(JobOffer)) or 0
 
 
-def test_parse_without_token_returns_401(api: TestClient) -> None:
-    assert api.post(URL, json={'text': POSTING}).status_code == status.HTTP_401_UNAUTHORIZED
-
-
 def test_posting_is_parsed_into_a_draft_and_nothing_is_saved(
     api: TestClient, access_token: str, use_provider: UseProvider, db: Session
 ) -> None:

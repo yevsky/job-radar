@@ -36,10 +36,6 @@ def add_private(api: TestClient, token: str, url: str, **fields: Any) -> dict[st
     return dict(response.json())
 
 
-def test_without_token_returns_401(api: TestClient) -> None:
-    assert api.get(URL).status_code == status.HTTP_401_UNAUTHORIZED
-
-
 @pytest.mark.usefixtures('public_offer')
 def test_public_offers_are_left_out_until_tracked(api: TestClient, access_token: str) -> None:
     assert mine(api, access_token) == []

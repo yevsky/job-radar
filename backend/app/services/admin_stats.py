@@ -43,7 +43,9 @@ def signups_by_week(db: Session, today: date) -> list[DayCount]:
     per_day = _per_day(db, User.created_at, datetime.combine(first, datetime.min.time(), UTC))
     weeks = {first + timedelta(weeks=i): 0 for i in range(SIGNUP_WEEKS)}
     for day, count in per_day.items():
-        weeks[day - timedelta(days=day.weekday())] += count
+        monday = day - timedelta(days=day.weekday())
+        if monday in weeks:  # skip days after today, e.g. a clock set back
+            weeks[monday] += count
     return [DayCount(day=monday, count=count) for monday, count in weeks.items()]
 
 

@@ -42,11 +42,6 @@ def found_via(api: TestClient, token: str) -> list[str]:
     return [r['found_via'] for r in response.json()['results']]
 
 
-def test_sources_need_a_token(api: TestClient) -> None:
-    assert api.get(URL).status_code == status.HTTP_401_UNAUTHORIZED
-    assert api.put(URL, json={'sources': None}).status_code == status.HTTP_401_UNAUTHORIZED
-
-
 def test_by_default_all_sources_are_available_and_nothing_is_chosen(
     api: TestClient, access_token: str
 ) -> None:

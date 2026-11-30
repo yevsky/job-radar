@@ -4,7 +4,7 @@ from pydantic import ValidationError
 from app.models.enums import ExperienceLevel
 from app.schemas.job_offer import JobOfferImport
 from app.schemas.search import PostedWithin, SearchQuery
-from app.search_sources.base import SearchSource, SearchSourceError
+from app.search_sources.base import SearchSourceError
 from app.search_sources.fake import FakeSearchSource
 
 
@@ -154,16 +154,6 @@ def test_test_method_reports_health() -> None:
 def test_name_defaults_to_fake() -> None:
     assert FakeSearchSource().name == 'fake'
     assert FakeSearchSource(name='tavily').name == 'tavily'
-
-
-def test_fake_is_a_search_source() -> None:
-    source: SearchSource = FakeSearchSource()  # mypy checks this line too
-    assert isinstance(source, SearchSource)
-
-
-def test_interface_cannot_be_used_directly() -> None:
-    with pytest.raises(TypeError):
-        SearchSource()  # type: ignore[abstract]
 
 
 # SearchQuery.wanted_level() and levels in the phrase

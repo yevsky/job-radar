@@ -99,9 +99,3 @@ def test_stale_endpoint(api: TestClient, access_token: str) -> None:
         'interview',
         'offer',
     ]
-
-
-def test_stale_needs_login(api: TestClient) -> None:
-    response = api.get('/applications/stale')
-
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED

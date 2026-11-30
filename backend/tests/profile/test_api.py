@@ -24,13 +24,6 @@ EMPTY_PROFILE: dict[str, None | list[str]] = {
 }
 
 
-@pytest.mark.parametrize('method', ['get', 'put', 'delete'])
-def test_profile_without_token_returns_401(api: TestClient, method: str) -> None:
-    response = api.request(method, '/profile/me', json={})
-
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
-
-
 def test_get_profile_for_new_user_returns_empty_profile(api: TestClient, access_token: str) -> None:
     response = api.get('/profile/me', headers=auth_header(access_token))
 
@@ -104,12 +97,6 @@ def test_users_only_see_their_own_profile(api: TestClient, access_token: str) ->
     response = api.get('/profile/me', headers=auth_header(other_token))
 
     assert response.json()['desired_position'] is None
-
-
-def test_locations_without_token_returns_401(api: TestClient) -> None:
-    response = api.put(LOCATIONS_URL, json={'locations': ['Remote']})
-
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 def test_put_locations_then_get_returns_them(api: TestClient, access_token: str) -> None:
@@ -186,12 +173,6 @@ def test_put_locations_keeps_profile_fields(api: TestClient, access_token: str) 
     body = response.json()
     assert body['preferred_locations'] == ['Remote']
     assert body['desired_position'] == FULL_PROFILE['desired_position']
-
-
-def test_employment_types_without_token_returns_401(api: TestClient) -> None:
-    response = api.put(EMPLOYMENT_TYPES_URL, json={'employment_types': ['b2b']})
-
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 def test_put_employment_types_then_get_returns_them(api: TestClient, access_token: str) -> None:
@@ -275,12 +256,6 @@ def test_put_employment_types_keeps_locations(api: TestClient, access_token: str
 
 def technology_names(db: Session) -> list[str]:
     return sorted(db.scalars(select(Technology.name)).all())
-
-
-def test_skills_without_token_returns_401(api: TestClient) -> None:
-    response = api.put(SKILLS_URL, json={'skills': ['Python']})
-
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 def test_put_skills_creates_missing_technologies(

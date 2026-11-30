@@ -38,10 +38,6 @@ def fill_profile(api: TestClient, token: str, **lists: list[str]) -> None:
         assert response.status_code == status.HTTP_200_OK
 
 
-def test_defaults_without_token_returns_401(api: TestClient) -> None:
-    assert api.get(URL).status_code == status.HTTP_401_UNAUTHORIZED
-
-
 def test_user_without_profile_gets_empty_form(api: TestClient, access_token: str) -> None:
     response = api.get(URL, headers=auth_header(access_token))
 

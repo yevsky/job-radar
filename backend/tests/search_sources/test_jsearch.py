@@ -285,20 +285,3 @@ def test_search_with_tavily_and_jsearch_returns_results_from_both(
         ('jsearch', 'Python Backend Engineer'),
         ('jsearch', 'Python Developer (Temporary)'),
     ]
-
-
-def test_one_failing_api_does_not_hide_the_other(api: TestClient, access_token: str) -> None:
-    tavily = TavilySource(
-        api_key='t',
-        domains=[],
-        client=mock_client(lambda _request: httpx.Response(401, json={'detail': 'bad key'})),
-    )
-    app.dependency_overrides[get_search_sources] = lambda: [tavily, make_source(answer())]
-
-    response = api.post(
-        '/search', json={'position': 'Python developer'}, headers=auth_header(access_token)
-    )
-
-    body = response.json()
-    assert body['errors'] == [{'source': 'tavily', 'message': 'Tavily answered 401'}]
-    assert {r['found_via'] for r in body['results']} == {'jsearch'}

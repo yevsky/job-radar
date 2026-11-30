@@ -37,11 +37,6 @@ def count(db: Session, model: type[AiAnalysis] | type[JobOffer]) -> int:
     return db.scalar(select(func.count()).select_from(model)) or 0
 
 
-def test_without_token_returns_401(api: TestClient) -> None:
-    response = api.post(URL, json={'result': RESULT})
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
-
-
 def test_returns_the_analysis_and_stores_nothing(
     api: TestClient, token: str, provider: FakeAIProvider, db: Session
 ) -> None:

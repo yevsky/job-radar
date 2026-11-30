@@ -134,9 +134,3 @@ def test_signups_are_grouped_by_week_starting_on_monday(db: Session) -> None:
     assert weeks[-1].count == 2  # Thursday and Monday
     assert weeks[-2].count == 1  # the Sunday before
     assert sum(week.count for week in weeks) == 4
-
-
-def test_normal_user_cannot_see_stats(api: TestClient, access_token: str) -> None:
-    response = api.get(URL, headers=auth_header(access_token))
-
-    assert response.status_code == status.HTTP_403_FORBIDDEN

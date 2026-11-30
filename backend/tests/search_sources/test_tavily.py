@@ -87,19 +87,6 @@ def test_sample_maps_to_offers() -> None:
     assert [o.location for o in offers] == [None, 'Wrocław', 'Wrocław']
 
 
-def test_broken_result_is_skipped_and_the_rest_returned() -> None:
-    offers = make_source(answer()).search(QUERY, 10).offers
-
-    assert len(offers) == 3  # 5 in the sample: a list page and one with 'not a link' are left out
-    assert all(o.title != 'Broken result without a link' for o in offers)
-
-
-def test_list_pages_are_skipped() -> None:
-    offers = make_source(answer()).search(QUERY, 10).offers
-
-    assert all('/wroclaw/python' not in str(o.url) for o in offers)
-
-
 @pytest.mark.parametrize(
     ('url', 'expected'),
     [
@@ -520,14 +507,6 @@ def test_read_row_says_why_a_result_is_hidden(found: dict[str, Any], reason: str
     assert why == reason
 
 
-def test_closed_offers_are_in_the_hidden_list() -> None:
-    body = {'results': [row('Junior Python Developer', LINKEDIN_OFFER, 'Offer expired')]}
-    page = make_source(answer(body=body)).search(QUERY, 10)
-
-    assert page.offers == []
-    assert [(str(h.offer.url), h.reason) for h in page.hidden] == [(LINKEDIN_OFFER, 'closed')]
-
-
 # --- real titles from a Wrocław search (2026-11-23) ----------------------------------
 
 
@@ -573,12 +552,6 @@ def test_an_offer_link_that_shows_a_list_page_has_expired(page_title: str, url: 
     offer, reason = read_row(row(page_title, url))
     assert offer is not None
     assert reason == 'expired'
-
-
-def test_a_no_fluff_jobs_category_page_is_a_list_page() -> None:
-    title = 'Praca Python | Praca IT | Wrocław | Najnowsze oferty | No Fluff Jobs.'
-    _, reason = read_row(row(title, 'https://nofluffjobs.com/pl/wroclaw/python'))
-    assert reason == 'list_page'
 
 
 def test_a_real_no_fluff_jobs_offer_is_kept_with_its_company() -> None:

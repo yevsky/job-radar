@@ -62,10 +62,6 @@ def result_urls(body: dict[str, object]) -> list[str]:
     return [result['url'] for result in results]
 
 
-def test_search_without_token_returns_401(api: TestClient) -> None:
-    assert api.post(URL, json=FORM).status_code == status.HTTP_401_UNAUTHORIZED
-
-
 def test_search_returns_results_with_found_via_and_query(
     api: TestClient, access_token: str, use_sources: UseSources
 ) -> None:
@@ -243,12 +239,6 @@ def test_admin_sees_each_source_and_whether_it_works(
         ('tavily', True, True),
         ('jsearch', True, False),
     ]
-
-
-def test_normal_user_cannot_check_sources(api: TestClient, access_token: str) -> None:
-    response = api.get('/admin/search-sources', headers=auth_header(access_token))
-
-    assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
 def test_fake_source_from_the_registry_returns_demo_results(

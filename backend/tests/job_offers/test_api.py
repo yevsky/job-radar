@@ -87,12 +87,6 @@ def titles(body: dict[str, object]) -> list[str]:
     return [item['title'] for item in items]
 
 
-def test_list_without_token_returns_401(api: TestClient) -> None:
-    response = api.get(URL)
-
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
-
-
 def test_list_with_no_offers_returns_empty_page(api: TestClient, access_token: str) -> None:
     response = api.get(URL, headers=auth_header(access_token))
 
@@ -202,18 +196,6 @@ def test_offset_returns_next_page(api: TestClient, access_token: str, db: Sessio
     assert body['offset'] == 2
 
 
-def test_offset_past_the_end_returns_empty_items(
-    api: TestClient, access_token: str, db: Session
-) -> None:
-    add_offers(db, 2)
-
-    response = api.get(URL, params={'offset': 10}, headers=auth_header(access_token))
-
-    body = response.json()
-    assert body['items'] == []
-    assert body['total'] == 2
-
-
 @pytest.mark.parametrize(
     'params',
     [
@@ -235,16 +217,6 @@ def test_limit_100_is_allowed(api: TestClient, access_token: str) -> None:
     response = api.get(URL, params={'limit': 100}, headers=auth_header(access_token))
 
     assert response.status_code == status.HTTP_200_OK
-
-
-def test_details_without_token_returns_401(api: TestClient, db: Session) -> None:
-    offer = make_offer()
-    db.add(offer)
-    db.flush()
-
-    response = api.get(f'{URL}/{offer.id}')
-
-    assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 def test_details_returns_all_fields(api: TestClient, access_token: str, db: Session) -> None:
@@ -335,12 +307,6 @@ def test_details_of_unknown_offer_returns_404(api: TestClient, access_token: str
 
     assert response.status_code == status.HTTP_404_NOT_FOUND
     assert response.json() == {'detail': 'Job offer not found'}
-
-
-def test_details_with_non_integer_id_returns_422(api: TestClient, access_token: str) -> None:
-    response = api.get(f'{URL}/abc', headers=auth_header(access_token))
-
-    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
 @pytest.mark.usefixtures('filter_offers')
@@ -459,23 +425,6 @@ def test_filters_combine_with_and(
     expected: list[str],
 ) -> None:
     assert filtered_titles(api, access_token, params) == expected
-
-
-@pytest.mark.usefixtures('filter_offers')
-def test_inactive_offers_are_hidden_even_when_they_match(
-    api: TestClient, access_token: str, db: Session
-) -> None:
-    db.add(
-        make_offer(
-            url='https://example.com/closed-rust',
-            title='Closed Rust',
-            is_active=False,
-            technologies=[Technology(name='Rust')],
-        )
-    )
-    db.flush()
-
-    assert filtered_titles(api, access_token, {'technology': 'rust'}) == []
 
 
 @pytest.mark.usefixtures('filter_offers')

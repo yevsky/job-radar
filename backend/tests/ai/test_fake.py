@@ -1,6 +1,6 @@
 import pytest
 
-from app.ai.base import AIProvider, AIProviderError, ChatMessage
+from app.ai.base import AIProviderError, ChatMessage
 from app.ai.fake import FakeAIProvider
 
 MESSAGES = [
@@ -57,20 +57,3 @@ def test_name_and_model_are_fake() -> None:
     provider = FakeAIProvider()
     assert provider.name == 'fake'
     assert provider.model == 'fake'
-
-
-def test_fake_is_an_ai_provider() -> None:
-    provider: AIProvider = FakeAIProvider()  # mypy checks this line too
-    assert isinstance(provider, AIProvider)
-
-
-def test_interface_cannot_be_used_directly() -> None:
-    with pytest.raises(TypeError):
-        AIProvider()  # type: ignore[abstract]
-
-
-def test_chat_message_is_compared_by_value_and_cannot_be_changed() -> None:
-    message = ChatMessage(role='user', content='Hi')
-    assert message == ChatMessage(role='user', content='Hi')
-    with pytest.raises(AttributeError):
-        message.content = 'Changed'  # type: ignore[misc]

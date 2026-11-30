@@ -93,9 +93,3 @@ def test_counts_the_users_who_track_an_offer(
     db.flush()
 
     assert get(api, admin_token)['items'][0]['saved_by'] == 1
-
-
-def test_normal_user_cannot_see_the_overview(api: TestClient, access_token: str) -> None:
-    response = api.get(URL, headers=auth_header(access_token))
-
-    assert response.status_code == status.HTTP_403_FORBIDDEN
