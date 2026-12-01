@@ -10,20 +10,24 @@ import { experienceLabel } from '@/lib/labels'
  *
  * On the profile page a role can become the desired position (onUseRole fills the form; the
  * user still saves) and `picker` chooses the CV. onRegenerated shows a button that asks the
- * AI to write the snapshot again.
+ * AI to write the snapshot again. `collapsible` starts with only the experience summary shown
+ * and a button that shows or hides the rest (used on the profile, where the form comes next).
  */
 export function CareerSnapshot({
   resume,
   onUseRole,
   onRegenerated,
   picker,
+  collapsible = false,
 }: {
   resume: Resume
   onUseRole?: (role: string) => void
   onRegenerated?: (resume: Resume) => void
   picker?: ReactNode
+  collapsible?: boolean
 }) {
   const [busy, setBusy] = useState(false)
+  const [expanded, setExpanded] = useState(!collapsible)
   const [error, setError] = useState<string>()
   const insights = resume.insights
   const x = resume.extracted
@@ -79,69 +83,87 @@ export function CareerSnapshot({
             <p style={{ maxWidth: '75ch' }}>{insights.summary}</p>
           </Part>
 
-          <div className="snapshot-grid">
-            {x?.experience_level && (
-              <Part title="Current level">
-                <div className="snapshot-level">
-                  {experienceLabel[x.experience_level]}
-                  {yearsText(x.experience_years)}
-                </div>
-              </Part>
-            )}
-            {insights.industries.length > 0 && (
-              <Part title="Industry focus">
-                <Chips items={insights.industries} className="tag tag-new" />
-              </Part>
-            )}
-          </div>
-
-          {insights.expertise.length > 0 && (
-            <Part title="Technical areas & expertise">
-              <Chips items={insights.expertise} className="chip" />
-            </Part>
+          {collapsible && (
+            <div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-expanded={expanded}
+                aria-controls={`snapshot-details-${resume.id}`}
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded ? 'Show less' : 'Show the full snapshot'}
+              </button>
+            </div>
           )}
 
-          {x && x.locations.length > 0 && (
-            <Part title="Location preferences">
-              <Chips items={x.locations} className="tag tag-info" icon="location" />
-            </Part>
-          )}
+          {expanded && (
+            <div id={`snapshot-details-${resume.id}`} className="stack" style={{ gap: 20 }}>
+              <div className="snapshot-grid">
+                {x?.experience_level && (
+                  <Part title="Current level">
+                    <div className="snapshot-level">
+                      {experienceLabel[x.experience_level]}
+                      {yearsText(x.experience_years)}
+                    </div>
+                  </Part>
+                )}
+                {insights.industries.length > 0 && (
+                  <Part title="Industry focus">
+                    <Chips items={insights.industries} className="tag tag-new" />
+                  </Part>
+                )}
+              </div>
 
-          <div className="snapshot-grid">
-            {insights.roles.length > 0 && (
-              <Part title="Recommended role titles">
-                <ul className="snapshot-roles">
-                  {insights.roles.map((role) => (
-                    <li key={role}>
-                      <Icon name="check" size={14} />
-                      <span className="grow">{role}</span>
-                      {onUseRole && (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => onUseRole(role)}
-                          title="Use as your desired position"
-                          aria-label={`Use ${role} as desired position`}
-                        >
-                          Use
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </Part>
-            )}
-            {insights.growth.length > 0 && (
-              <Part title="Worth learning next">
-                <Chips items={insights.growth} className="chip" />
-              </Part>
-            )}
-          </div>
+              {insights.expertise.length > 0 && (
+                <Part title="Technical areas & expertise">
+                  <Chips items={insights.expertise} className="chip" />
+                </Part>
+              )}
 
-          {insights.advice && (
-            <Part title="Career search guidance">
-              <p className="snapshot-advice">{insights.advice}</p>
-            </Part>
+              {x && x.locations.length > 0 && (
+                <Part title="Location preferences">
+                  <Chips items={x.locations} className="tag tag-info" icon="location" />
+                </Part>
+              )}
+
+              <div className="snapshot-grid">
+                {insights.roles.length > 0 && (
+                  <Part title="Recommended role titles">
+                    <ul className="snapshot-roles">
+                      {insights.roles.map((role) => (
+                        <li key={role}>
+                          <Icon name="check" size={14} />
+                          <span className="grow">{role}</span>
+                          {onUseRole && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => onUseRole(role)}
+                              title="Use as your desired position"
+                              aria-label={`Use ${role} as desired position`}
+                            >
+                              Use
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </Part>
+                )}
+                {insights.growth.length > 0 && (
+                  <Part title="Worth learning next">
+                    <Chips items={insights.growth} className="chip" />
+                  </Part>
+                )}
+              </div>
+
+              {insights.advice && (
+                <Part title="Career search guidance">
+                  <p className="snapshot-advice">{insights.advice}</p>
+                </Part>
+              )}
+            </div>
           )}
         </div>
       )}

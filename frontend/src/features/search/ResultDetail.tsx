@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 
 import type { SearchResult } from '@/api/search'
 import { Icon, type IconName } from '@/components/Icon'
+import { Markdown } from '@/components/Markdown'
 import { formatDate } from '@/lib/format'
 import { employmentLabel, experienceLabel } from '@/lib/labels'
 
@@ -176,7 +177,7 @@ export function ResultDetail({
 
           <Collapsible title="About the offer">
             {result.description ? (
-              <div style={{ whiteSpace: 'pre-wrap' }}>{result.description}</div>
+              <Markdown text={result.description} />
             ) : (
               <p className="muted">
                 The source gave no description. Open the original posting to read it.
