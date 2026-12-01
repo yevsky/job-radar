@@ -46,14 +46,16 @@ def parse_answer[T: BaseModel](text: str, schema: type[T]) -> T:
         raise AnswerError(format_errors(err, root='answer')) from err
 
 
-def generate[T: BaseModel](provider: AIProvider, messages: list[ChatMessage], schema: type[T]) -> T:
+async def generate[T: BaseModel](
+    provider: AIProvider, messages: list[ChatMessage], schema: type[T]
+) -> T:
     """Ask the model and return its answer as `schema`.
 
     If the first answer doesn't fit, the model gets its own answer back with the errors
     and one more try. A second bad answer raises AIOutputError. AIProviderError (the call
     itself failed) is not retried here: it goes straight to the caller.
     """
-    answer = provider.chat(messages, json_mode=True)
+    answer = await provider.chat(messages, json_mode=True)
     try:
         return parse_answer(answer, schema)
     except AnswerError as err:
@@ -64,7 +66,7 @@ def generate[T: BaseModel](provider: AIProvider, messages: list[ChatMessage], sc
         ChatMessage(role='assistant', content=answer),
         ChatMessage(role='user', content=RETRY_PROMPT.format(errors=first_error)),
     ]
-    second_answer = provider.chat(retry, json_mode=True)
+    second_answer = await provider.chat(retry, json_mode=True)
     try:
         return parse_answer(second_answer, schema)
     except AnswerError as err:

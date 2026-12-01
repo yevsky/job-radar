@@ -45,8 +45,9 @@ class Application(Base):
         onupdate=lambda: datetime.now(UTC),
     )
 
-    job_offer: Mapped['JobOffer'] = relationship()
+    job_offer: Mapped['JobOffer'] = relationship(lazy='selectin')
     status_changes: Mapped[list['ApplicationStatusChange']] = relationship(
+        lazy='selectin',
         back_populates='application',
         cascade='all, delete-orphan',
         order_by='ApplicationStatusChange.changed_at, ApplicationStatusChange.id',
@@ -67,4 +68,6 @@ class ApplicationStatusChange(Base):
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
 
-    application: Mapped[Application] = relationship(back_populates='status_changes')
+    application: Mapped[Application] = relationship(
+        back_populates='status_changes', lazy='selectin'
+    )

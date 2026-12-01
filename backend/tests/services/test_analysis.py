@@ -254,8 +254,8 @@ def fake(*answers: dict[str, Any] | str) -> FakeAIProvider:
     return FakeAIProvider(responses=[a if isinstance(a, str) else json.dumps(a) for a in answers])
 
 
-def test_analyse_combines_the_model_answer_and_the_rubric() -> None:
-    result = analyse(fake(ANSWER), make_offer(), make_profile())
+async def test_analyse_combines_the_model_answer_and_the_rubric() -> None:
+    result = await analyse(fake(ANSWER), make_offer(), make_profile())
 
     assert result.matched_skills == ['Python', 'FastAPI']
     assert result.missing_skills == ['Kubernetes']
@@ -269,44 +269,44 @@ def test_analyse_combines_the_model_answer_and_the_rubric() -> None:
     assert result.prompt_version == OFFER_ANALYSIS_VERSION
 
 
-def test_same_answer_gives_the_same_score_every_time() -> None:
-    scores = {analyse(fake(ANSWER), make_offer(), make_profile()).score for _ in range(5)}
+async def test_same_answer_gives_the_same_score_every_time() -> None:
+    scores = {(await analyse(fake(ANSWER), make_offer(), make_profile())).score for _ in range(5)}
     assert len(scores) == 1
 
 
-def test_role_fit_over_10_is_retried() -> None:
+async def test_role_fit_over_10_is_retried() -> None:
     provider = fake(ANSWER, {**ANSWER, 'role_fit': 11}, ANSWER)
 
-    result = analyse(provider, make_offer(), make_profile())
+    result = await analyse(provider, make_offer(), make_profile())
 
     assert len(provider.calls) == 3  # step 1, step 2, step 2 again
     assert 'role_fit' in provider.calls[2][-1].content
     assert result.breakdown.role_fit == 8
 
 
-def test_two_bad_answers_raise() -> None:
+async def test_two_bad_answers_raise() -> None:
     with pytest.raises(AIOutputError):
-        analyse(fake({**ANSWER, 'role_fit': 50}), make_offer(), make_profile())
+        await analyse(fake({**ANSWER, 'role_fit': 50}), make_offer(), make_profile())
 
 
-def test_provider_errors_go_to_the_caller() -> None:
+async def test_provider_errors_go_to_the_caller() -> None:
     with pytest.raises(AIProviderError):
-        analyse(FakeAIProvider(fail=True), make_offer(), make_profile())
+        await analyse(FakeAIProvider(fail=True), make_offer(), make_profile())
 
 
-def test_the_cv_goes_into_the_prompt_when_given() -> None:
+async def test_the_cv_goes_into_the_prompt_when_given() -> None:
     provider = fake(ANSWER)
 
-    analyse(provider, make_offer(), make_profile(), resume_text='Built 3 FastAPI services')
+    await analyse(provider, make_offer(), make_profile(), resume_text='Built 3 FastAPI services')
 
     user_message = provider.calls[1][1].content  # step 2
     assert '<resume>\nBuilt 3 FastAPI services\n</resume>' in user_message
 
 
-def test_the_prompt_has_the_users_skills_but_not_their_name() -> None:
+async def test_the_prompt_has_the_users_skills_but_not_their_name() -> None:
     provider = fake(ANSWER)
 
-    analyse(provider, make_offer(), make_profile())
+    await analyse(provider, make_offer(), make_profile())
 
     user_message = provider.calls[1][1].content
     assert '"skills": ["Python", "FastAPI", "PostgreSQL"]' in user_message
@@ -341,7 +341,7 @@ def test_a_requirement_that_is_one_of_the_users_skills_matches_without_skill() -
     assert (matched, missing) == (['Django'], ['Git'])
 
 
-def test_the_analysis_adds_the_offers_technologies() -> None:
+async def test_the_analysis_adds_the_offers_technologies() -> None:
     """The real v2 run: the model named only Python and a heading; the offer listed more."""
     answer = output(
         requirements=[
@@ -352,7 +352,7 @@ def test_the_analysis_adds_the_offers_technologies() -> None:
     provider = FakeAIProvider([json.dumps(answer.model_dump())])
     offer = make_offer(technologies=['Django', 'Git', 'Python', 'SQL'])
 
-    result = analyse(provider, offer, make_profile(skills=['Python', 'SQL']))
+    result = await analyse(provider, offer, make_profile(skills=['Python', 'SQL']))
 
     assert result.matched_skills == ['Python', 'SQL']
     assert result.missing_skills == ['Poszukiwane cechy i umiejętności', 'Django', 'Git']
@@ -427,13 +427,13 @@ def test_the_facts_for_step_2_say_what_is_covered_and_what_is_not() -> None:
     assert "Location: Wroclaw (fits the candidate's preferences)" in facts
 
 
-def test_step_2_gets_the_facts_from_step_1() -> None:
+async def test_step_2_gets_the_facts_from_step_1() -> None:
     provider = fake(ANSWER)
-    analyse(provider, make_offer(), make_profile())
+    await analyse(provider, make_offer(), make_profile())
     assert '<facts>\nSkills the candidate covers: Python, FastAPI' in provider.calls[1][1].content
 
 
-def test_red_flags_about_a_covered_skill_or_repeating_a_reason_are_dropped() -> None:
+async def test_red_flags_about_a_covered_skill_or_repeating_a_reason_are_dropped() -> None:
     """The real v3 run: 'SQL ... which you have' as a reason and as a red flag."""
     step_1 = {'requirements': [{'text': 'SQL', 'required': True, 'skill': 'SQL'}]}
     step_2 = {
@@ -448,6 +448,6 @@ def test_red_flags_about_a_covered_skill_or_repeating_a_reason_are_dropped() -> 
     }
     provider = fake(step_1, step_2)
 
-    result = analyse(provider, make_offer(technologies=[]), make_profile(skills=['SQL']))
+    result = await analyse(provider, make_offer(technologies=[]), make_profile(skills=['SQL']))
 
     assert result.red_flags == ['No salary given']

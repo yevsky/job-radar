@@ -1,5 +1,5 @@
 from fastapi import status
-from fastapi.testclient import TestClient
+from httpx import AsyncClient
 
 from app.schemas.search import SearchQuery
 from tests.helpers import USER_EMAIL, auth_header
@@ -14,7 +14,7 @@ EMPTY_FORM: dict[str, object] = {
 }
 
 
-def fill_profile(api: TestClient, token: str, **lists: list[str]) -> None:
+async def fill_profile(api: AsyncClient, token: str, **lists: list[str]) -> None:
     """Save a full profile, then whichever of locations / skills / employment types are given.
 
     The name and bio are sent too, as an old client would: the profile ignores them.
@@ -27,26 +27,28 @@ def fill_profile(api: TestClient, token: str, **lists: list[str]) -> None:
         'desired_position': 'Python developer',
     }
     headers = auth_header(token)
-    assert api.put('/profile/me', json=profile, headers=headers).status_code == status.HTTP_200_OK
+    assert (
+        await api.put('/profile/me', json=profile, headers=headers)
+    ).status_code == status.HTTP_200_OK
     urls = {
         'locations': '/profile/me/locations',
         'skills': '/profile/me/skills',
         'employment_types': '/profile/me/employment-types',
     }
     for field, values in lists.items():
-        response = api.put(urls[field], json={field: values}, headers=headers)
+        response = await api.put(urls[field], json={field: values}, headers=headers)
         assert response.status_code == status.HTTP_200_OK
 
 
-def test_user_without_profile_gets_empty_form(api: TestClient, access_token: str) -> None:
-    response = api.get(URL, headers=auth_header(access_token))
+async def test_user_without_profile_gets_empty_form(api: AsyncClient, access_token: str) -> None:
+    response = await api.get(URL, headers=auth_header(access_token))
 
     assert response.status_code == status.HTTP_200_OK
     assert response.json() == EMPTY_FORM
 
 
-def test_full_profile_fills_the_form(api: TestClient, access_token: str) -> None:
-    fill_profile(
+async def test_full_profile_fills_the_form(api: AsyncClient, access_token: str) -> None:
+    await fill_profile(
         api,
         access_token,
         locations=['Wrocław', 'Remote'],
@@ -54,7 +56,7 @@ def test_full_profile_fills_the_form(api: TestClient, access_token: str) -> None
         employment_types=['b2b', 'full_time'],
     )
 
-    response = api.get(URL, headers=auth_header(access_token))
+    response = await api.get(URL, headers=auth_header(access_token))
 
     assert response.status_code == status.HTTP_200_OK
     body = response.json()
@@ -65,65 +67,65 @@ def test_full_profile_fills_the_form(api: TestClient, access_token: str) -> None
     assert 'skills' not in body  # skills and contract types are not search filters any more
 
 
-def test_level_is_not_added_twice(api: TestClient, access_token: str) -> None:
-    fill_profile(api, access_token)
-    api.put(
+async def test_level_is_not_added_twice(api: AsyncClient, access_token: str) -> None:
+    await fill_profile(api, access_token)
+    await api.put(
         '/profile/me',
         json={'desired_position': 'Senior Python developer', 'experience_level': 'junior'},
         headers=auth_header(access_token),
     )
 
-    body = api.get(URL, headers=auth_header(access_token)).json()
+    body = (await api.get(URL, headers=auth_header(access_token))).json()
 
     assert body['position'] == 'Senior Python developer'  # the user's own words win
 
 
-def test_position_starts_with_a_capital(api: TestClient, access_token: str) -> None:
-    fill_profile(api, access_token)
-    api.put(
+async def test_position_starts_with_a_capital(api: AsyncClient, access_token: str) -> None:
+    await fill_profile(api, access_token)
+    await api.put(
         '/profile/me',
         json={'desired_position': 'junior Python Developer', 'experience_level': 'junior'},
         headers=auth_header(access_token),
     )
 
-    body = api.get(URL, headers=auth_header(access_token)).json()
+    body = (await api.get(URL, headers=auth_header(access_token))).json()
 
     assert body['position'] == 'Junior Python Developer'
 
 
-def test_form_takes_at_most_5_locations(api: TestClient, access_token: str) -> None:
+async def test_form_takes_at_most_5_locations(api: AsyncClient, access_token: str) -> None:
     locations = [f'City {n}' for n in range(7)]
-    fill_profile(api, access_token, locations=locations)
+    await fill_profile(api, access_token, locations=locations)
 
-    body = api.get(URL, headers=auth_header(access_token)).json()
+    body = (await api.get(URL, headers=auth_header(access_token))).json()
 
     assert len(body['locations']) == 5
     assert set(body['locations']) <= set(locations)
 
 
-def test_long_profile_location_fits_in_the_form(api: TestClient, access_token: str) -> None:
+async def test_long_profile_location_fits_in_the_form(api: AsyncClient, access_token: str) -> None:
     long_location = 'L' * 100  # the longest location a profile accepts
-    fill_profile(api, access_token, locations=[long_location])
+    await fill_profile(api, access_token, locations=[long_location])
 
-    response = api.get(URL, headers=auth_header(access_token))
+    response = await api.get(URL, headers=auth_header(access_token))
 
     assert response.status_code == status.HTTP_200_OK
     assert response.json()['locations'] == [long_location]
 
 
-def test_form_has_no_personal_data(api: TestClient, access_token: str) -> None:
-    fill_profile(api, access_token, skills=['Python'])
+async def test_form_has_no_personal_data(api: AsyncClient, access_token: str) -> None:
+    await fill_profile(api, access_token, skills=['Python'])
 
-    response = api.get(URL, headers=auth_header(access_token))
+    response = await api.get(URL, headers=auth_header(access_token))
 
     assert set(response.json()) == set(SearchQuery.model_fields)
     for private in ('John', 'Example', 'Secret bio text', USER_EMAIL):
         assert private not in response.text
 
 
-def test_form_can_be_sent_back_unchanged(api: TestClient, access_token: str) -> None:
-    fill_profile(api, access_token, skills=['Python'], locations=['Kraków'])
+async def test_form_can_be_sent_back_unchanged(api: AsyncClient, access_token: str) -> None:
+    await fill_profile(api, access_token, skills=['Python'], locations=['Kraków'])
 
-    body = api.get(URL, headers=auth_header(access_token)).json()
+    body = (await api.get(URL, headers=auth_header(access_token))).json()
 
     assert SearchQuery.model_validate(body).text() == 'Junior Python developer Kraków'

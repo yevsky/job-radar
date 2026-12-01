@@ -34,4 +34,4 @@ class UserProfile(Base):
         onupdate=lambda: datetime.now(UTC),
     )
 
-    user: Mapped['User'] = relationship(back_populates='profile')
+    user: Mapped['User'] = relationship(back_populates='profile', lazy='selectin')

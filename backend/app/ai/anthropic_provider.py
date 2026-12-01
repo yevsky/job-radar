@@ -142,11 +142,11 @@ class AnthropicProvider(AIProvider):
         timeout: float,
         base_url: str | None = None,
         max_retries: int = 2,
-        http_client: httpx2.Client | None = None,
+        http_client: httpx2.AsyncClient | None = None,
     ) -> None:
         self.model = model
         self.base_url = base_url
-        self.client = anthropic.Anthropic(
+        self.client = anthropic.AsyncAnthropic(
             api_key=api_key,
             base_url=base_url,
             timeout=timeout,
@@ -156,16 +156,16 @@ class AnthropicProvider(AIProvider):
         )
 
     @override
-    def chat(self, messages: list[ChatMessage], json_mode: bool = True) -> str:
+    async def chat(self, messages: list[ChatMessage], json_mode: bool = True) -> str:
         system, rest = split_system(messages)
-        if json_mode:  # no response_format here; generate() validates the answer anyway
+        if json_mode:  # no response_format here; await generate() validates the answer anyway
             system = f'{system}\n\n{JSON_ONLY}' if system else JSON_ONLY
-        return answer_text(self._create(system, rest), self.name)
+        return answer_text(await self._create(system, rest), self.name)
 
     @override
-    def chat_tools(self, messages: list[ToolMessage], tools: list[ToolSpec]) -> ToolTurn:
+    async def chat_tools(self, messages: list[ToolMessage], tools: list[ToolSpec]) -> ToolTurn:
         system, rest = split_tool_messages(messages)
-        response = self._create(system, rest, [tool_to_anthropic(tool) for tool in tools])
+        response = await self._create(system, rest, [tool_to_anthropic(tool) for tool in tools])
         if not isinstance(response, BetaMessage):
             raise AIProviderError(f'{self.name} sent something that is not a message')
         if response.stop_reason == 'refusal':
@@ -182,7 +182,7 @@ class AnthropicProvider(AIProvider):
             raise AIProviderError(f'{self.name} returned an empty answer')
         return ToolTurn(text=text.strip(), tool_calls=calls, raw=response)
 
-    def _create(
+    async def _create(
         self,
         system: str,
         messages: list[BetaMessageParam],
@@ -190,7 +190,7 @@ class AnthropicProvider(AIProvider):
     ) -> object:
         """One Messages API call; every failure becomes AIProviderError."""
         try:
-            return self.client.beta.messages.create(
+            return await self.client.beta.messages.create(
                 model=self.model,
                 max_tokens=MAX_TOKENS,
                 system=system or anthropic.omit,
@@ -210,10 +210,10 @@ class AnthropicProvider(AIProvider):
             raise AIProviderError(f'{self.name} failed: {err}') from err
 
     @override
-    def test(self) -> bool:
+    async def test(self) -> bool:
         """True if the key works and the model exists. Reads the model's info: no tokens used."""
         try:
-            self.client.models.retrieve(self.model)
+            await self.client.models.retrieve(self.model)
         except anthropic.AnthropicError:
             return False
         return True

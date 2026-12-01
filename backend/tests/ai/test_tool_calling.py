@@ -55,43 +55,43 @@ def body_of(request: httpx2.Request) -> dict[str, Any]:
 # --- the default ----------------------------------------------------------------------------
 
 
-def test_a_provider_without_tool_support_raises() -> None:
+async def test_a_provider_without_tool_support_raises() -> None:
     class TextOnly(AIProvider):
         name = 'text-only'
         model = 'x'
 
-        def chat(self, messages: list[ChatMessage], json_mode: bool = True) -> str:
+        async def chat(self, messages: list[ChatMessage], json_mode: bool = True) -> str:
             del messages, json_mode
             return ''
 
-        def test(self) -> bool:
+        async def test(self) -> bool:
             return True
 
     with pytest.raises(AIProviderError, match='cannot call tools'):
-        TextOnly().chat_tools(HISTORY, TOOLS)
+        await TextOnly().chat_tools(HISTORY, TOOLS)
 
 
 # --- fake -----------------------------------------------------------------------------------
 
 
-def test_fake_plays_its_turns_in_order_and_repeats_the_last() -> None:
+async def test_fake_plays_its_turns_in_order_and_repeats_the_last() -> None:
     first = ToolTurn(tool_calls=[CALL])
     last = ToolTurn(text='You have one interview.')
     fake = FakeAIProvider(turns=[first, last])
-    assert fake.chat_tools(HISTORY, TOOLS) is first
-    assert fake.chat_tools(HISTORY, TOOLS) is last
-    assert fake.chat_tools(HISTORY, TOOLS) is last
+    assert await fake.chat_tools(HISTORY, TOOLS) is first
+    assert await fake.chat_tools(HISTORY, TOOLS) is last
+    assert await fake.chat_tools(HISTORY, TOOLS) is last
     assert fake.tool_specs[0] == TOOLS
     assert fake.tool_calls[0] == HISTORY
 
 
-def test_fake_answers_with_text_by_default() -> None:
-    assert FakeAIProvider().chat_tools(HISTORY, TOOLS).text
+async def test_fake_answers_with_text_by_default() -> None:
+    assert (await FakeAIProvider().chat_tools(HISTORY, TOOLS)).text
 
 
-def test_fake_set_to_fail_raises() -> None:
+async def test_fake_set_to_fail_raises() -> None:
     with pytest.raises(AIProviderError):
-        FakeAIProvider(fail=True).chat_tools(HISTORY, TOOLS)
+        await FakeAIProvider(fail=True).chat_tools(HISTORY, TOOLS)
 
 
 # --- OpenAI-compatible ----------------------------------------------------------------------
@@ -118,10 +118,10 @@ def openai_call(arguments: str, call_id: str = 'call_9') -> dict[str, Any]:
     }
 
 
-def test_openai_sends_tools_and_the_tool_loop_history() -> None:
+async def test_openai_sends_tools_and_the_tool_loop_history() -> None:
     requests: list[httpx2.Request] = []
     provider = recording(make_openai, requests, completion('You have one interview.'))
-    turn = provider.chat_tools(HISTORY, TOOLS)
+    turn = await provider.chat_tools(HISTORY, TOOLS)
 
     assert turn == ToolTurn(text='You have one interview.', tool_calls=[], raw=turn.raw)
     body = body_of(requests[0])
@@ -144,10 +144,10 @@ def test_openai_sends_tools_and_the_tool_loop_history() -> None:
     assert result == {'role': 'tool', 'tool_call_id': 'call_1', 'content': '[{"id": 3}]'}
 
 
-def test_openai_reads_tool_calls() -> None:
+async def test_openai_reads_tool_calls() -> None:
     requests: list[httpx2.Request] = []
     body = completion(None, [openai_call('{"status": "applied"}')])
-    turn = recording(make_openai, requests, body).chat_tools(HISTORY, TOOLS)
+    turn = await recording(make_openai, requests, body).chat_tools(HISTORY, TOOLS)
     assert turn.text == ''
     assert turn.tool_calls == [
         ToolCall(id='call_9', name='list_applications', arguments={'status': 'applied'})
@@ -157,22 +157,22 @@ def test_openai_reads_tool_calls() -> None:
 SIGNATURE = {'google': {'thought_signature': 'c2lnbmF0dXJl'}}
 
 
-def test_openai_keeps_geminis_thought_signature_and_sends_it_back() -> None:
+async def test_openai_keeps_geminis_thought_signature_and_sends_it_back() -> None:
     """Gemini refuses a tool call sent back without its signature (HTTP 400)."""
     requests: list[httpx2.Request] = []
     call = {**openai_call('{}'), 'extra_content': SIGNATURE}
     provider = recording(make_openai, requests, completion(None, [call]))
     provider.name = 'gemini'
 
-    turn = provider.chat_tools(HISTORY, TOOLS)
+    turn = await provider.chat_tools(HISTORY, TOOLS)
     assert turn.tool_calls[0].extra == SIGNATURE
 
-    provider.chat_tools([*HISTORY, turn, ToolResult('call_9', '[]')], TOOLS)
+    await provider.chat_tools([*HISTORY, turn, ToolResult('call_9', '[]')], TOOLS)
     sent = body_of(requests[1])['messages'][4]['tool_calls'][0]
     assert sent['extra_content'] == SIGNATURE
 
 
-def test_gemini_gets_a_stand_in_signature_for_calls_without_one() -> None:
+async def test_gemini_gets_a_stand_in_signature_for_calls_without_one() -> None:
     """Calls stored before signatures were kept, or made by another model in the chat."""
     requests: list[httpx2.Request] = []
     two = ToolTurn(text='', tool_calls=[CALL, ToolCall('call_2', 'list_applications', {})])
@@ -180,45 +180,45 @@ def test_gemini_gets_a_stand_in_signature_for_calls_without_one() -> None:
     provider = recording(make_openai, requests, completion('Done.'))
     provider.name = 'gemini'
 
-    provider.chat_tools(history, TOOLS)
+    await provider.chat_tools(history, TOOLS)
 
     calls = body_of(requests[0])['messages'][2]['tool_calls']
     assert calls[0]['extra_content'] == SKIP_SIGNATURE
     assert 'extra_content' not in calls[1]
 
 
-def test_other_providers_get_no_signature() -> None:
+async def test_other_providers_get_no_signature() -> None:
     requests: list[httpx2.Request] = []
-    recording(make_openai, requests, completion('Done.')).chat_tools(HISTORY, TOOLS)
+    await recording(make_openai, requests, completion('Done.')).chat_tools(HISTORY, TOOLS)
     assert 'extra_content' not in body_of(requests[0])['messages'][2]['tool_calls'][0]
 
 
-def test_openai_empty_arguments_are_an_empty_object() -> None:
+async def test_openai_empty_arguments_are_an_empty_object() -> None:
     requests: list[httpx2.Request] = []
     body = completion(None, [openai_call('')])
-    turn = recording(make_openai, requests, body).chat_tools(HISTORY, TOOLS)
+    turn = await recording(make_openai, requests, body).chat_tools(HISTORY, TOOLS)
     assert turn.tool_calls[0].arguments == {}
 
 
 @pytest.mark.parametrize('arguments', ['{"status": ', '["applied"]'])
-def test_openai_broken_arguments_raise(arguments: str) -> None:
+async def test_openai_broken_arguments_raise(arguments: str) -> None:
     requests: list[httpx2.Request] = []
     provider = recording(make_openai, requests, completion(None, [openai_call(arguments)]))
     with pytest.raises(AIProviderError, match='arguments'):
-        provider.chat_tools(HISTORY, TOOLS)
+        await provider.chat_tools(HISTORY, TOOLS)
 
 
-def test_openai_empty_answer_raises() -> None:
+async def test_openai_empty_answer_raises() -> None:
     requests: list[httpx2.Request] = []
     provider = recording(make_openai, requests, completion('  '))
     with pytest.raises(AIProviderError, match='empty'):
-        provider.chat_tools(HISTORY, TOOLS)
+        await provider.chat_tools(HISTORY, TOOLS)
 
 
-def test_openai_http_error_raises() -> None:
+async def test_openai_http_error_raises() -> None:
     provider = make_openai(lambda _r: httpx2.Response(500, json={'error': 'x'}))
     with pytest.raises(AIProviderError, match='500'):
-        provider.chat_tools(HISTORY, TOOLS)
+        await provider.chat_tools(HISTORY, TOOLS)
 
 
 # --- Anthropic ------------------------------------------------------------------------------
@@ -233,10 +233,10 @@ def tool_use(call_id: str = 'toolu_1', arguments: Any = None) -> dict[str, Any]:
     }
 
 
-def test_anthropic_sends_tools_and_the_tool_loop_history() -> None:
+async def test_anthropic_sends_tools_and_the_tool_loop_history() -> None:
     requests: list[httpx2.Request] = []
     provider = recording(make_anthropic, requests, message(THINKING, text('One interview.')))
-    turn = provider.chat_tools(HISTORY, TOOLS)
+    turn = await provider.chat_tools(HISTORY, TOOLS)
 
     assert turn.text == 'One interview.'
     assert turn.tool_calls == []
@@ -273,35 +273,35 @@ def test_anthropic_sends_tools_and_the_tool_loop_history() -> None:
     }
 
 
-def test_anthropic_reads_tool_calls() -> None:
+async def test_anthropic_reads_tool_calls() -> None:
     requests: list[httpx2.Request] = []
     body = message(THINKING, text('Let me look.'), tool_use(), stop_reason='tool_use')
-    turn = recording(make_anthropic, requests, body).chat_tools(HISTORY, TOOLS)
+    turn = await recording(make_anthropic, requests, body).chat_tools(HISTORY, TOOLS)
     assert turn.text == 'Let me look.'
     assert turn.tool_calls == [
         ToolCall(id='toolu_1', name='list_applications', arguments={'status': 'interview'})
     ]
 
 
-def test_anthropic_sends_its_own_turn_back_with_the_thinking_block() -> None:
+async def test_anthropic_sends_its_own_turn_back_with_the_thinking_block() -> None:
     requests: list[httpx2.Request] = []
     first = message(THINKING, tool_use(), stop_reason='tool_use')
     provider = recording(make_anthropic, requests, first)
-    turn = provider.chat_tools(HISTORY[:2], TOOLS)
+    turn = await provider.chat_tools(HISTORY[:2], TOOLS)
 
     history = [*HISTORY[:2], turn, ToolResult(call_id='toolu_1', content='[]')]
-    provider.chat_tools(history, TOOLS)
+    await provider.chat_tools(history, TOOLS)
 
     sent_turn = sent_anthropic(requests[1])['messages'][1]
     assert [block['type'] for block in sent_turn['content']] == ['thinking', 'tool_use']
     assert sent_turn['content'][0]['signature'] == 'sig'
 
 
-def test_anthropic_results_in_a_row_go_in_one_user_message() -> None:
+async def test_anthropic_results_in_a_row_go_in_one_user_message() -> None:
     requests: list[httpx2.Request] = []
     provider = recording(make_anthropic, requests, message(text('Done.')))
     two_calls = ToolTurn(tool_calls=[CALL, ToolCall(id='call_2', name='x', arguments={})])
-    provider.chat_tools(
+    await provider.chat_tools(
         [
             ChatMessage(role='user', content='Hi'),
             two_calls,
@@ -324,7 +324,7 @@ def test_anthropic_results_in_a_row_go_in_one_user_message() -> None:
         (message(text('x'), stop_reason='max_tokens'), 'before finishing'),
     ],
 )
-def test_anthropic_answers_we_cannot_use_raise(body: dict[str, Any], error: str) -> None:
+async def test_anthropic_answers_we_cannot_use_raise(body: dict[str, Any], error: str) -> None:
     requests: list[httpx2.Request] = []
     with pytest.raises(AIProviderError, match=error):
-        recording(make_anthropic, requests, body).chat_tools(HISTORY, TOOLS)
+        await recording(make_anthropic, requests, body).chat_tools(HISTORY, TOOLS)

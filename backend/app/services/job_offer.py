@@ -1,5 +1,6 @@
 from sqlalchemy import ColumnElement, func, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models import Application, JobOffer, Technology
 from app.schemas.job_offer import (
@@ -41,8 +42,8 @@ def to_list_item(offer: JobOffer) -> JobOfferListItem:
     )
 
 
-def list_job_offers(
-    db: Session,
+async def list_job_offers(
+    db: AsyncSession,
     user_id: int,
     limit: int,
     offset: int,
@@ -66,13 +67,15 @@ def list_job_offers(
     if filters.employment_types:
         query = query.where(JobOffer.employment_type.in_(filters.employment_types))
 
-    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
 
-    offers = db.scalars(
-        query.options(selectinload(JobOffer.technologies))
-        .order_by(JobOffer.created_at.desc(), JobOffer.id.desc())
-        .limit(limit)
-        .offset(offset)
+    offers = (
+        await db.scalars(
+            query.options(selectinload(JobOffer.technologies))
+            .order_by(JobOffer.created_at.desc(), JobOffer.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
     ).all()
 
     return JobOfferPage(
@@ -104,7 +107,7 @@ def to_read(offer: JobOffer) -> JobOfferRead:
     )
 
 
-def list_my_offers(db: Session, user_id: int) -> list[MyOfferItem]:
+async def list_my_offers(db: AsyncSession, user_id: int) -> list[MyOfferItem]:
     """Every offer the user added (from search, the browser or by hand) or tracks.
 
     A public offer shows up once the user saves it or applies to it. Hidden and expired
@@ -112,12 +115,14 @@ def list_my_offers(db: Session, user_id: int) -> list[MyOfferItem]:
     """
     applications = {
         a.job_offer_id: a
-        for a in db.scalars(select(Application).where(Application.user_id == user_id))
+        for a in await db.scalars(select(Application).where(Application.user_id == user_id))
     }
-    offers = db.scalars(
-        select(JobOffer)
-        .where(or_(JobOffer.owner_id == user_id, JobOffer.id.in_(list(applications))))
-        .options(selectinload(JobOffer.technologies))
+    offers = (
+        await db.scalars(
+            select(JobOffer)
+            .where(or_(JobOffer.owner_id == user_id, JobOffer.id.in_(list(applications))))
+            .options(selectinload(JobOffer.technologies))
+        )
     ).all()
 
     items = []
@@ -147,51 +152,56 @@ def list_my_offers(db: Session, user_id: int) -> list[MyOfferItem]:
     return items
 
 
-def get_job_offer(db: Session, offer_id: int, user_id: int) -> JobOfferRead | None:
-    offer = db.scalar(select(JobOffer).where(JobOffer.id == offer_id, visible_to(user_id)))
+async def get_job_offer(db: AsyncSession, offer_id: int, user_id: int) -> JobOfferRead | None:
+    offer = await db.scalar(select(JobOffer).where(JobOffer.id == offer_id, visible_to(user_id)))
     if offer is None:
         return None
     return to_read(offer)
 
 
-def delete_own_offer(db: Session, offer_id: int, user_id: int) -> None:
+async def delete_own_offer(db: AsyncSession, offer_id: int, user_id: int) -> None:
     """Delete a private offer the user added; raise if it isn't theirs."""
-    offer = db.scalar(select(JobOffer).where(JobOffer.id == offer_id, visible_to(user_id)))
+    offer = await db.scalar(select(JobOffer).where(JobOffer.id == offer_id, visible_to(user_id)))
     if offer is None:
         raise OfferNotFoundError
     if offer.owner_id != user_id:
         raise NotOfferOwnerError
-    db.delete(offer)
-    db.commit()
+    await db.delete(offer)
+    await db.commit()
 
 
-def get_public_offer(db: Session, offer_id: int) -> JobOffer | None:
+async def get_public_offer(db: AsyncSession, offer_id: int) -> JobOffer | None:
     """An offer everyone can see; private offers are left out, even for admins."""
-    return db.scalar(select(JobOffer).where(JobOffer.id == offer_id, JobOffer.owner_id.is_(None)))
+    found: JobOffer | None = await db.scalar(
+        select(JobOffer).where(JobOffer.id == offer_id, JobOffer.owner_id.is_(None))
+    )
+    return found
 
 
-def set_job_offer_active(db: Session, offer_id: int, is_active: bool) -> JobOfferRead | None:
+async def set_job_offer_active(
+    db: AsyncSession, offer_id: int, is_active: bool
+) -> JobOfferRead | None:
     """Show or hide a public offer in the list; return None if there is no such offer."""
-    offer = get_public_offer(db, offer_id)
+    offer = await get_public_offer(db, offer_id)
     if offer is None:
         return None
     offer.is_active = is_active
-    db.commit()
+    await db.commit()
     return to_read(offer)
 
 
-def delete_job_offer(db: Session, offer_id: int) -> bool:
+async def delete_job_offer(db: AsyncSession, offer_id: int) -> bool:
     """Delete a public offer and its technology links; return False if there is no such offer."""
-    offer = get_public_offer(db, offer_id)
+    offer = await get_public_offer(db, offer_id)
     if offer is None:
         return False
-    db.delete(offer)
-    db.commit()
+    await db.delete(offer)
+    await db.commit()
     return True
 
 
-def list_public_offers(
-    db: Session, limit: int, offset: int, filters: AdminJobOfferFilters
+async def list_public_offers(
+    db: AsyncSession, limit: int, offset: int, filters: AdminJobOfferFilters
 ) -> AdminJobOfferPage:
     """Public offers for the admin overview, newest first, hidden ones too.
 
@@ -212,7 +222,7 @@ def list_public_offers(
     if filters.is_active is not None:
         query = query.where(JobOffer.is_active.is_(filters.is_active))
 
-    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
 
     saved_by = (
         select(func.count())
@@ -220,12 +230,14 @@ def list_public_offers(
         .where(Application.job_offer_id == JobOffer.id)
         .scalar_subquery()
     )
-    rows = db.execute(
-        query.add_columns(saved_by)
-        .options(selectinload(JobOffer.technologies))
-        .order_by(JobOffer.created_at.desc(), JobOffer.id.desc())
-        .limit(limit)
-        .offset(offset)
+    rows = (
+        await db.execute(
+            query.add_columns(saved_by)
+            .options(selectinload(JobOffer.technologies))
+            .order_by(JobOffer.created_at.desc(), JobOffer.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
     ).all()
 
     items = [

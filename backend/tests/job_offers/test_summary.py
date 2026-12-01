@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 from fastapi import status
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.fake import FakeAIProvider
 from app.ai.prompts import OFFER_SUMMARY_VERSION
@@ -48,25 +48,25 @@ def provider(use_provider: UseProvider) -> FakeAIProvider:
 
 
 @pytest.fixture
-def offer(db: Session) -> JobOffer:
+async def offer(db: AsyncSession) -> JobOffer:
     """A public offer with a description."""
     public = make_offer(source=SourceKind.POSTED, description=DESCRIPTION)
     db.add(public)
-    db.flush()
+    await db.flush()
     return public
 
 
-def run(api: TestClient, token: str, offer_id: int) -> Any:
-    return api.post(url(offer_id), headers=auth_header(token))
+async def run(api: AsyncClient, token: str, offer_id: int) -> Any:
+    return await api.post(url(offer_id), headers=auth_header(token))
 
 
 # --- making a summary ---------------------------------------------------------------------
 
 
-def test_summary_is_stored_on_the_offer_and_returned(
-    api: TestClient, access_token: str, offer: JobOffer, provider: FakeAIProvider, db: Session
+async def test_summary_is_stored_on_the_offer_and_returned(
+    api: AsyncClient, access_token: str, offer: JobOffer, provider: FakeAIProvider, db: AsyncSession
 ) -> None:
-    response = run(api, access_token, offer.id)
+    response = await run(api, access_token, offer.id)
 
     assert response.status_code == status.HTTP_201_CREATED
     body = response.json()
@@ -75,7 +75,7 @@ def test_summary_is_stored_on_the_offer_and_returned(
     assert body['summary_with'] == 'fake/fake'
     assert body['prompt_version'] == OFFER_SUMMARY_VERSION
     assert body['created_at']
-    db.refresh(offer)
+    await db.refresh(offer)
     assert offer.summary == SUMMARY
     assert offer.summary_with == 'fake/fake'
     assert offer.summary_prompt_version == OFFER_SUMMARY_VERSION
@@ -83,10 +83,10 @@ def test_summary_is_stored_on_the_offer_and_returned(
     assert len(provider.calls) == 1
 
 
-def test_the_ai_gets_the_posting_inside_the_untrusted_block(
-    api: TestClient, access_token: str, offer: JobOffer, provider: FakeAIProvider
+async def test_the_ai_gets_the_posting_inside_the_untrusted_block(
+    api: AsyncClient, access_token: str, offer: JobOffer, provider: FakeAIProvider
 ) -> None:
-    run(api, access_token, offer.id)
+    await run(api, access_token, offer.id)
 
     [messages] = provider.calls
     user_text = messages[1].content
@@ -96,55 +96,55 @@ def test_the_ai_gets_the_posting_inside_the_untrusted_block(
     assert 'untrusted' in messages[0].content
 
 
-def test_get_returns_the_stored_summary(
-    api: TestClient, access_token: str, offer: JobOffer, provider: FakeAIProvider
+async def test_get_returns_the_stored_summary(
+    api: AsyncClient, access_token: str, offer: JobOffer, provider: FakeAIProvider
 ) -> None:
-    created = run(api, access_token, offer.id).json()
+    created = (await run(api, access_token, offer.id)).json()
 
-    response = api.get(url(offer.id), headers=auth_header(access_token))
+    response = await api.get(url(offer.id), headers=auth_header(access_token))
 
     assert response.status_code == status.HTTP_200_OK
     assert response.json() == created
     assert len(provider.calls) == 1  # reading costs no AI call
 
 
-def test_get_before_any_summary_returns_404(
-    api: TestClient, access_token: str, offer: JobOffer
+async def test_get_before_any_summary_returns_404(
+    api: AsyncClient, access_token: str, offer: JobOffer
 ) -> None:
-    response = api.get(url(offer.id), headers=auth_header(access_token))
+    response = await api.get(url(offer.id), headers=auth_header(access_token))
 
     assert response.status_code == status.HTTP_404_NOT_FOUND
     assert response.json()['detail'] == 'No summary yet'
 
 
-def test_running_again_replaces_the_summary(
-    api: TestClient, access_token: str, offer: JobOffer, use_provider: UseProvider
+async def test_running_again_replaces_the_summary(
+    api: AsyncClient, access_token: str, offer: JobOffer, use_provider: UseProvider
 ) -> None:
     use_provider(FakeAIProvider(responses=[answer()]))
-    run(api, access_token, offer.id)
+    await run(api, access_token, offer.id)
     use_provider(FakeAIProvider(responses=[answer(overview='A newer summary.')]))
 
-    run(api, access_token, offer.id)
+    await run(api, access_token, offer.id)
 
-    body = api.get(url(offer.id), headers=auth_header(access_token)).json()
+    body = (await api.get(url(offer.id), headers=auth_header(access_token))).json()
     assert body['overview'] == 'A newer summary.'
 
 
-def test_one_summary_is_shared_by_every_user_who_sees_the_offer(
-    api: TestClient, access_token: str, offer: JobOffer, provider: FakeAIProvider
+async def test_one_summary_is_shared_by_every_user_who_sees_the_offer(
+    api: AsyncClient, access_token: str, offer: JobOffer, provider: FakeAIProvider
 ) -> None:
     del provider
-    run(api, access_token, offer.id)
-    _, other_token = register_and_login(api, 'other@example.com')
+    await run(api, access_token, offer.id)
+    _, other_token = await register_and_login(api, 'other@example.com')
 
-    response = api.get(url(offer.id), headers=auth_header(other_token))
+    response = await api.get(url(offer.id), headers=auth_header(other_token))
 
     assert response.status_code == status.HTTP_200_OK
     assert response.json()['overview'] == SUMMARY['overview']
 
 
-def test_a_lenient_answer_is_cleaned(
-    api: TestClient, access_token: str, offer: JobOffer, use_provider: UseProvider
+async def test_a_lenient_answer_is_cleaned(
+    api: AsyncClient, access_token: str, offer: JobOffer, use_provider: UseProvider
 ) -> None:
     noisy = answer(
         salary='not given',
@@ -155,7 +155,7 @@ def test_a_lenient_answer_is_cleaned(
     )
     use_provider(FakeAIProvider(responses=[noisy]))
 
-    body = run(api, access_token, offer.id).json()
+    body = (await run(api, access_token, offer.id)).json()
 
     assert body['salary'] is None
     assert body['work_mode'] == 'onsite'
@@ -164,48 +164,48 @@ def test_a_lenient_answer_is_cleaned(
     assert 'extra' not in body
 
 
-def test_an_unknown_work_mode_becomes_null(
-    api: TestClient, access_token: str, offer: JobOffer, use_provider: UseProvider
+async def test_an_unknown_work_mode_becomes_null(
+    api: AsyncClient, access_token: str, offer: JobOffer, use_provider: UseProvider
 ) -> None:
     use_provider(FakeAIProvider(responses=[answer(work_mode='sometimes')]))
 
-    assert run(api, access_token, offer.id).json()['work_mode'] is None
+    assert (await run(api, access_token, offer.id)).json()['work_mode'] is None
 
 
 # --- refusals -------------------------------------------------------------------------------
 
 
-def test_offer_without_description_returns_422_and_asks_no_ai(
-    api: TestClient, access_token: str, db: Session, provider: FakeAIProvider
+async def test_offer_without_description_returns_422_and_asks_no_ai(
+    api: AsyncClient, access_token: str, db: AsyncSession, provider: FakeAIProvider
 ) -> None:
     bare = make_offer('https://example.com/jobs/bare', source=SourceKind.POSTED)
     short = make_offer(
         'https://example.com/jobs/short', source=SourceKind.POSTED, description='Python dev.'
     )
     db.add_all([bare, short])
-    db.flush()
+    await db.flush()
 
     for offer in (bare, short):
-        response = run(api, access_token, offer.id)
+        response = await run(api, access_token, offer.id)
         assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert 'no description' in response.json()['detail']
     assert provider.calls == []
 
 
-def test_unknown_offer_returns_404(
-    api: TestClient, access_token: str, provider: FakeAIProvider
+async def test_unknown_offer_returns_404(
+    api: AsyncClient, access_token: str, provider: FakeAIProvider
 ) -> None:
     del provider
-    assert run(api, access_token, 999_999).status_code == status.HTTP_404_NOT_FOUND
-    response = api.get(url(999_999), headers=auth_header(access_token))
+    assert (await run(api, access_token, 999_999)).status_code == status.HTTP_404_NOT_FOUND
+    response = await api.get(url(999_999), headers=auth_header(access_token))
     assert response.status_code == status.HTTP_404_NOT_FOUND
     assert response.json()['detail'] == 'Job offer not found'
 
 
-def test_another_users_private_offer_returns_404(
-    api: TestClient, access_token: str, db: Session, provider: FakeAIProvider
+async def test_another_users_private_offer_returns_404(
+    api: AsyncClient, access_token: str, db: AsyncSession, provider: FakeAIProvider
 ) -> None:
-    other_id, _ = register_and_login(api, 'other@example.com')
+    other_id, _ = await register_and_login(api, 'other@example.com')
     private = make_offer(
         'https://example.com/jobs/private',
         source=SourceKind.MANUAL,
@@ -213,19 +213,19 @@ def test_another_users_private_offer_returns_404(
         description=DESCRIPTION,
     )
     db.add(private)
-    db.flush()
+    await db.flush()
 
-    assert run(api, access_token, private.id).status_code == status.HTTP_404_NOT_FOUND
-    response = api.get(url(private.id), headers=auth_header(access_token))
+    assert (await run(api, access_token, private.id)).status_code == status.HTTP_404_NOT_FOUND
+    response = await api.get(url(private.id), headers=auth_header(access_token))
     assert response.status_code == status.HTTP_404_NOT_FOUND
     assert provider.calls == []
 
 
-def test_own_private_offer_can_be_summarised(
-    api: TestClient,
+async def test_own_private_offer_can_be_summarised(
+    api: AsyncClient,
     access_token: str,
     registered_user_id: int,
-    db: Session,
+    db: AsyncSession,
     provider: FakeAIProvider,
 ) -> None:
     del provider
@@ -236,34 +236,34 @@ def test_own_private_offer_can_be_summarised(
         description=DESCRIPTION,
     )
     db.add(mine)
-    db.flush()
+    await db.flush()
 
-    assert run(api, access_token, mine.id).status_code == status.HTTP_201_CREATED
+    assert (await run(api, access_token, mine.id)).status_code == status.HTTP_201_CREATED
 
 
-def test_ai_down_returns_502_and_keeps_the_old_summary(
-    api: TestClient, access_token: str, offer: JobOffer, use_provider: UseProvider
+async def test_ai_down_returns_502_and_keeps_the_old_summary(
+    api: AsyncClient, access_token: str, offer: JobOffer, use_provider: UseProvider
 ) -> None:
     use_provider(FakeAIProvider(responses=[answer()]))
-    run(api, access_token, offer.id)
+    await run(api, access_token, offer.id)
     use_provider(FakeAIProvider(fail=True))
 
-    response = run(api, access_token, offer.id)
+    response = await run(api, access_token, offer.id)
 
     assert response.status_code == status.HTTP_502_BAD_GATEWAY
-    body = api.get(url(offer.id), headers=auth_header(access_token)).json()
+    body = (await api.get(url(offer.id), headers=auth_header(access_token))).json()
     assert body['overview'] == SUMMARY['overview']
 
 
-def test_an_answer_without_overview_twice_returns_502(
-    api: TestClient, access_token: str, offer: JobOffer, use_provider: UseProvider
+async def test_an_answer_without_overview_twice_returns_502(
+    api: AsyncClient, access_token: str, offer: JobOffer, use_provider: UseProvider
 ) -> None:
     fake = FakeAIProvider(responses=[answer(overview='')])
     use_provider(fake)
 
-    response = run(api, access_token, offer.id)
+    response = await run(api, access_token, offer.id)
 
     assert response.status_code == status.HTTP_502_BAD_GATEWAY
     assert len(fake.calls) == 2  # one retry with the errors
-    response = api.get(url(offer.id), headers=auth_header(access_token))
+    response = await api.get(url(offer.id), headers=auth_header(access_token))
     assert response.status_code == status.HTTP_404_NOT_FOUND

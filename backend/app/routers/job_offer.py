@@ -51,7 +51,7 @@ AI_FAILED = HTTPException(
 
 
 @router.get('', response_model=JobOfferPage)
-def read_job_offers(
+async def read_job_offers(
     db: DbSession,
     user: CurrentUser,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -67,41 +67,41 @@ def read_job_offers(
         experience_levels=experience_level or [],
         employment_types=employment_type or [],
     )
-    return list_job_offers(db, user.id, limit, offset, filters, public_only=True)
+    return await list_job_offers(db, user.id, limit, offset, filters, public_only=True)
 
 
 @router.get('/mine', response_model=list[MyOfferItem])
-def read_my_offers(db: DbSession, user: CurrentUser) -> list[MyOfferItem]:
+async def read_my_offers(db: DbSession, user: CurrentUser) -> list[MyOfferItem]:
     """Offers you added yourself (by hand, from search or from the browser) and public
     offers you saved or applied to, newest first."""
-    return list_my_offers(db, user.id)
+    return await list_my_offers(db, user.id)
 
 
 @router.get('/{offer_id}', response_model=JobOfferRead)
-def read_job_offer(offer_id: int, db: DbSession, user: CurrentUser) -> JobOfferRead:
-    offer = get_job_offer(db, offer_id, user.id)
+async def read_job_offer(offer_id: int, db: DbSession, user: CurrentUser) -> JobOfferRead:
+    offer = await get_job_offer(db, offer_id, user.id)
     if offer is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Job offer not found')
     return offer
 
 
 @router.post('', response_model=JobOfferRead, status_code=status.HTTP_201_CREATED)
-def create_job_offer(
+async def create_job_offer(
     data: JobOfferImport, db: DbSession, user: CurrentUser, response: Response
 ) -> JobOfferRead:
     """Add an offer only you can see; a link that is already known returns that offer."""
-    offer, created = add_private_offer(db, data, user.id)
+    offer, created = await add_private_offer(db, data, user.id)
     if not created:
         response.status_code = status.HTTP_200_OK
     return to_read(offer)
 
 
 @router.post('/parse', response_model=JobOfferParseResponse)
-def parse_job_offer(data: JobOfferParseRequest, ai: AI) -> JobOfferParseResponse:
+async def parse_job_offer(data: JobOfferParseRequest, ai: AI) -> JobOfferParseResponse:
     """Read a pasted posting's fields with the AI. Saves nothing: check the fields, then
     save the offer with POST /job-offers."""
     try:
-        return draft_offer(ai, data)
+        return await draft_offer(ai, data)
     except (AIProviderError, AIOutputError) as err:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -110,10 +110,10 @@ def parse_job_offer(data: JobOfferParseRequest, ai: AI) -> JobOfferParseResponse
 
 
 @router.delete('/{offer_id}', status_code=status.HTTP_204_NO_CONTENT)
-def delete_my_job_offer(offer_id: int, db: DbSession, user: CurrentUser) -> None:
+async def delete_my_job_offer(offer_id: int, db: DbSession, user: CurrentUser) -> None:
     """Delete an offer you added yourself."""
     try:
-        delete_own_offer(db, offer_id, user.id)
+        await delete_own_offer(db, offer_id, user.id)
     except OfferNotFoundError as err:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail='Job offer not found'
@@ -128,7 +128,7 @@ def delete_my_job_offer(offer_id: int, db: DbSession, user: CurrentUser) -> None
 @router.post(
     '/{offer_id}/analysis', response_model=AiAnalysisRead, status_code=status.HTTP_201_CREATED
 )
-def run_offer_analysis(
+async def run_offer_analysis(
     offer_id: int, data: AnalysisRequest, db: DbSession, user: CurrentUser, ai: AI
 ) -> AiAnalysisRead:
     """Match the offer against your profile (and a CV of yours, if given) and keep the result.
@@ -136,7 +136,7 @@ def run_offer_analysis(
     Every run adds a new analysis; GET returns the newest.
     """
     try:
-        row = analyse_offer(db, ai, user, offer_id, data.resume_id)
+        row = await analyse_offer(db, ai, user, offer_id, data.resume_id)
     except OfferNotFoundError as err:
         raise OFFER_NOT_FOUND from err
     except ResumeNotFoundError as err:
@@ -149,10 +149,10 @@ def run_offer_analysis(
 
 
 @router.get('/{offer_id}/analysis', response_model=AiAnalysisRead)
-def read_offer_analysis(offer_id: int, db: DbSession, user: CurrentUser) -> AiAnalysisRead:
+async def read_offer_analysis(offer_id: int, db: DbSession, user: CurrentUser) -> AiAnalysisRead:
     """Your newest analysis of the offer."""
     try:
-        row = latest_analysis(db, user.id, offer_id)
+        row = await latest_analysis(db, user.id, offer_id)
     except OfferNotFoundError as err:
         raise OFFER_NOT_FOUND from err
     if row is None:
@@ -163,13 +163,15 @@ def read_offer_analysis(offer_id: int, db: DbSession, user: CurrentUser) -> AiAn
 @router.post(
     '/{offer_id}/summary', response_model=OfferSummaryRead, status_code=status.HTTP_201_CREATED
 )
-def run_offer_summary(offer_id: int, db: DbSession, user: CurrentUser, ai: AI) -> OfferSummaryRead:
+async def run_offer_summary(
+    offer_id: int, db: DbSession, user: CurrentUser, ai: AI
+) -> OfferSummaryRead:
     """Summarise the posting with the AI and keep the summary on the offer.
 
     One summary per offer, shared by everyone who can see it; running again replaces it.
     """
     try:
-        return summarise_offer(db, ai, user.id, offer_id)
+        return await summarise_offer(db, ai, user.id, offer_id)
     except OfferNotFoundError as err:
         raise OFFER_NOT_FOUND from err
     except NoDescriptionError as err:
@@ -182,10 +184,10 @@ def run_offer_summary(offer_id: int, db: DbSession, user: CurrentUser, ai: AI) -
 
 
 @router.get('/{offer_id}/summary', response_model=OfferSummaryRead)
-def read_offer_summary(offer_id: int, db: DbSession, user: CurrentUser) -> OfferSummaryRead:
+async def read_offer_summary(offer_id: int, db: DbSession, user: CurrentUser) -> OfferSummaryRead:
     """The offer's AI summary; 404 if nobody has summarised it yet."""
     try:
-        summary = get_summary(db, user.id, offer_id)
+        summary = await get_summary(db, user.id, offer_id)
     except OfferNotFoundError as err:
         raise OFFER_NOT_FOUND from err
     if summary is None:

@@ -1,5 +1,6 @@
 """CVs: read the PDF's text, let the AI list skills and wishes, copy what the user picks."""
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from io import BytesIO
@@ -7,7 +8,7 @@ from io import BytesIO
 from pydantic import ValidationError
 from pypdf import PdfReader
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.base import AIProvider, AIProviderError
 from app.ai.prompts import resume_extract_messages, resume_insights_messages
@@ -95,9 +96,9 @@ def pdf_text(content: bytes) -> str:
     return text
 
 
-def list_resumes(db: Session, user_id: int) -> list[Resume]:
+async def list_resumes(db: AsyncSession, user_id: int) -> list[Resume]:
     return list(
-        db.scalars(
+        await db.scalars(
             select(Resume)
             .where(Resume.user_id == user_id)
             .order_by(Resume.created_at.desc(), Resume.id.desc())
@@ -105,24 +106,24 @@ def list_resumes(db: Session, user_id: int) -> list[Resume]:
     )
 
 
-def get_resume(db: Session, user_id: int, resume_id: int) -> Resume:
+async def get_resume(db: AsyncSession, user_id: int, resume_id: int) -> Resume:
     """The user's own CV; another user's CV is "not found", so ids reveal nothing."""
-    resume = db.get(Resume, resume_id)
+    resume = await db.get(Resume, resume_id)
     if resume is None or resume.user_id != user_id:
         raise ResumeNotFoundError
     return resume
 
 
-def extract(db: Session, provider: AIProvider, resume: Resume) -> Resume:
+async def extract(db: AsyncSession, provider: AIProvider, resume: Resume) -> Resume:
     """Ask the AI what the CV says and store it. Raises AIProviderError or AIOutputError."""
-    extracted = generate(provider, resume_extract_messages(resume.text), ResumeExtracted)
+    extracted = await generate(provider, resume_extract_messages(resume.text), ResumeExtracted)
     resume.extracted = extracted.model_dump(mode='json')  # enums and dates as plain JSON
     resume.extracted_with = provider_label(provider)
-    db.commit()
+    await db.commit()
     return resume
 
 
-def make_insights(db: Session, provider: AIProvider, resume: Resume) -> Resume:
+async def make_insights(db: AsyncSession, provider: AIProvider, resume: Resume) -> Resume:
     """Ask the AI for the CV's career snapshot and store it. Raises the AI errors.
 
     A second, separate call instead of more fields in the extraction: a longer answer made
@@ -133,15 +134,15 @@ def make_insights(db: Session, provider: AIProvider, resume: Resume) -> Resume:
     messages = resume_insights_messages(
         resume.text, extracted.get('experience_level'), extracted.get('experience_years')
     )
-    insights = generate(provider, messages, ResumeInsights)
+    insights = await generate(provider, messages, ResumeInsights)
     resume.insights = insights.model_dump(mode='json')
     resume.insights_with = provider_label(provider)
-    db.commit()
+    await db.commit()
     return resume
 
 
-def create_resume(
-    db: Session, provider: AIProvider, user_id: int, label: str, file_name: str, content: bytes
+async def create_resume(
+    db: AsyncSession, provider: AIProvider, user_id: int, label: str, file_name: str, content: bytes
 ) -> Resume:
     """Store a CV's text and what the AI read from it. The PDF bytes are not kept.
 
@@ -149,33 +150,39 @@ def create_resume(
     call. Then two AI calls: the extraction and the career snapshot. If one fails, the CV is
     still stored with that field None; POST /resumes/{id}/extract or /insights tries again.
     """
-    taken = db.scalar(select(Resume.id).where(Resume.user_id == user_id, Resume.label == label))
+    taken = await db.scalar(
+        select(Resume.id).where(Resume.user_id == user_id, Resume.label == label)
+    )
     if taken is not None:
         raise ResumeLabelTakenError
-    count = db.scalar(select(func.count()).select_from(Resume).where(Resume.user_id == user_id))
+    count = await db.scalar(
+        select(func.count()).select_from(Resume).where(Resume.user_id == user_id)
+    )
     if (count or 0) >= MAX_RESUMES_PER_USER:
         raise ResumeLimitError
     if len(content) > MAX_RESUME_BYTES:
         raise ResumeFileError('The file is larger than 5 MB.')
 
-    resume = Resume(user_id=user_id, label=label, file_name=file_name[:255], text=pdf_text(content))
+    # reading a PDF is CPU work for pypdf: in a thread, so other requests keep running
+    text = await asyncio.to_thread(pdf_text, content)
+    resume = Resume(user_id=user_id, label=label, file_name=file_name[:255], text=text)
     db.add(resume)
-    db.commit()
+    await db.commit()
 
     try:
-        extract(db, provider, resume)
+        await extract(db, provider, resume)
     except (AIProviderError, AIOutputError) as err:
         logger.warning('Could not read CV %s with AI: %s', resume.id, err)
     try:
-        make_insights(db, provider, resume)
+        await make_insights(db, provider, resume)
     except (AIProviderError, AIOutputError) as err:
         logger.warning('Could not make the snapshot of CV %s: %s', resume.id, err)
     return resume
 
 
-def delete_resume(db: Session, user_id: int, resume_id: int) -> None:
-    db.delete(get_resume(db, user_id, resume_id))
-    db.commit()
+async def delete_resume(db: AsyncSession, user_id: int, resume_id: int) -> None:
+    await db.delete(await get_resume(db, user_id, resume_id))
+    await db.commit()
 
 
 def merged[T: str](current: list[T], added: list[T]) -> list[T]:
@@ -189,7 +196,9 @@ def merged[T: str](current: list[T], added: list[T]) -> list[T]:
     return result
 
 
-def apply_resume(db: Session, user: User, resume_id: int, data: ResumeApply) -> ProfileRead:
+async def apply_resume(
+    db: AsyncSession, user: User, resume_id: int, data: ResumeApply
+) -> ProfileRead:
     """Copy the fields the user sent into their profile.
 
     Position and level are replaced. Locations and employment types are added to what the
@@ -197,7 +206,7 @@ def apply_resume(db: Session, user: User, resume_id: int, data: ResumeApply) -> 
     profile's when skills_mode is 'replace'. Every limit is checked before anything
     changes, and everything is committed once: either all of it is applied, or none.
     """
-    resume = get_resume(db, user.id, resume_id)
+    resume = await get_resume(db, user.id, resume_id)
     sent = data.model_dump(exclude_unset=True)
 
     try:
@@ -235,7 +244,7 @@ def apply_resume(db: Session, user: User, resume_id: int, data: ResumeApply) -> 
         if 'experience_level' in sent:
             user.profile.experience_level = data.experience_level
     if skills is not None:
-        user.technologies = get_or_create_technologies(db, skills)
+        user.technologies = await get_or_create_technologies(db, skills)
     if locations is not None:
         user.preferred_locations = [UserPreferredLocation(location=loc) for loc in locations]
     if employment_types is not None:
@@ -244,6 +253,6 @@ def apply_resume(db: Session, user: User, resume_id: int, data: ResumeApply) -> 
         ]
 
     resume.applied_to_profile_at = datetime.now(UTC)
-    db.commit()
-    db.refresh(user)
+    await db.commit()
+    await db.refresh(user)
     return to_profile_read(user)

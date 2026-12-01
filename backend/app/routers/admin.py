@@ -40,15 +40,15 @@ router = APIRouter(
 
 
 @router.get('/stats', response_model=AdminStats)
-def read_admin_stats(db: DbSession) -> AdminStats:
+async def read_admin_stats(db: DbSession) -> AdminStats:
     """Numbers for the admin dashboard: users, offers, applications, searches, AI use."""
-    return get_admin_stats(db)
+    return await get_admin_stats(db)
 
 
 @router.get('/users', response_model=list[AdminUserRead])
-def get_all_users(db: DbSession) -> Sequence[User]:
+async def get_all_users(db: DbSession) -> Sequence[User]:
     """Return the list of all users, with their role and own search limit."""
-    return list_users(db)
+    return await list_users(db)
 
 
 USER_NOT_FOUND = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found')
@@ -59,10 +59,12 @@ OWN_ACCOUNT = HTTPException(
 
 
 @router.patch('/users/{user_id}/role', response_model=AdminUserRead)
-def update_user_role(user_id: int, data: RoleUpdate, db: DbSession, admin: CurrentAdmin) -> User:
+async def update_user_role(
+    user_id: int, data: RoleUpdate, db: DbSession, admin: CurrentAdmin
+) -> User:
     """Make a user an admin, or a normal user again. Not for your own account."""
     try:
-        return change_role(db, user_id, data.role, admin)
+        return await change_role(db, user_id, data.role, admin)
     except UserNotFoundError as err:
         raise USER_NOT_FOUND from err
     except OwnAccountError as err:
@@ -70,10 +72,10 @@ def update_user_role(user_id: int, data: RoleUpdate, db: DbSession, admin: Curre
 
 
 @router.delete('/users/{user_id}', status_code=status.HTTP_204_NO_CONTENT)
-def remove_user(user_id: int, db: DbSession, admin: CurrentAdmin) -> None:
+async def remove_user(user_id: int, db: DbSession, admin: CurrentAdmin) -> None:
     """Delete an account with its profile, private offers, applications, CVs and chats."""
     try:
-        delete_user(db, user_id, admin)
+        await delete_user(db, user_id, admin)
     except UserNotFoundError as err:
         raise USER_NOT_FOUND from err
     except OwnAccountError as err:
@@ -81,14 +83,14 @@ def remove_user(user_id: int, db: DbSession, admin: CurrentAdmin) -> None:
 
 
 @router.post('/job-offers/import', response_model=ImportReport)
-def import_job_offers(file: UploadFile, db: DbSession) -> ImportReport:
+async def import_job_offers(file: UploadFile, db: DbSession) -> ImportReport:
     """Import public job offers from an uploaded JSON or CSV file.
 
     JSON: a list of offer objects. CSV: a header row (title, company_name, url, and any of
     location, experience_level, employment_type, deadline, technologies, description), then
     one offer per line. The report says how many were created, updated, skipped, or invalid.
     """
-    content = file.file.read(MAX_IMPORT_BYTES + 1)
+    content = await file.read(MAX_IMPORT_BYTES + 1)
     if len(content) > MAX_IMPORT_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail='The file is larger than 1 MB.'
@@ -105,11 +107,11 @@ def import_job_offers(file: UploadFile, db: DbSession) -> ImportReport:
             detail=f'The file has more than {MAX_IMPORT_ROWS} offers.',
         )
 
-    return import_offers(db, rows, SourceKind.POSTED)
+    return await import_offers(db, rows, SourceKind.POSTED)
 
 
 @router.get('/job-offers', response_model=AdminJobOfferPage)
-def list_imported_offers(
+async def list_imported_offers(
     db: DbSession,
     q: Annotated[str | None, Query(max_length=100)] = None,
     source: SourceKind | None = None,
@@ -122,29 +124,29 @@ def list_imported_offers(
     `q` looks in the title and company name; `is_active=false` shows only hidden offers.
     """
     filters = AdminJobOfferFilters(q=q, source=source, is_active=is_active)
-    return list_public_offers(db, limit, offset, filters)
+    return await list_public_offers(db, limit, offset, filters)
 
 
 @router.patch('/job-offers/{offer_id}', response_model=JobOfferRead)
-def update_job_offer_status(
+async def update_job_offer_status(
     offer_id: int, data: JobOfferStatusUpdate, db: DbSession
 ) -> JobOfferRead:
     """Hide an offer from the list (is_active=false) or show it again."""
-    offer = set_job_offer_active(db, offer_id, data.is_active)
+    offer = await set_job_offer_active(db, offer_id, data.is_active)
     if offer is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Job offer not found')
     return offer
 
 
 @router.delete('/job-offers/{offer_id}', status_code=status.HTTP_204_NO_CONTENT)
-def remove_job_offer(offer_id: int, db: DbSession) -> None:
+async def remove_job_offer(offer_id: int, db: DbSession) -> None:
     """Delete an offer for good."""
-    if not delete_job_offer(db, offer_id):
+    if not await delete_job_offer(db, offer_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Job offer not found')
 
 
 @router.get('/search-sources', response_model=list[SourceStatus])
-def read_search_sources(
+async def read_search_sources(
     db: DbSession, sources: SearchSources, check: bool = False
 ) -> list[SourceStatus]:
     """Every source the server has (SEARCH_SOURCES) and whether it is switched on.
@@ -152,11 +154,11 @@ def read_search_sources(
     `check=true` also asks each source's API whether it works (key valid, API reachable),
     which uses one real request per source.
     """
-    return list_source_switches(db, sources, check)
+    return await list_source_switches(db, sources, check)
 
 
 @router.put('/search-sources/{name}', response_model=SourceStatus)
-def switch_search_source(
+async def switch_search_source(
     name: str, data: SourceSwitchUpdate, db: DbSession, admin: CurrentAdmin, sources: SearchSources
 ) -> SourceStatus:
     """Switch a source on or off for every user at once.
@@ -165,7 +167,7 @@ def switch_search_source(
     out of their searches until it is on again.
     """
     try:
-        return set_source_enabled(db, name, data.enabled, admin, sources)
+        return await set_source_enabled(db, name, data.enabled, admin, sources)
     except UnknownSourceError as err:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=f'No search source named {name}'
@@ -173,17 +175,22 @@ def switch_search_source(
 
 
 @router.get('/ai-provider', response_model=AIProviderStatus)
-def check_ai_provider(provider: AI) -> AIProviderStatus:
+async def check_ai_provider(provider: AI) -> AIProviderStatus:
     """Show which AI provider and model the app uses, and whether it answers."""
     return AIProviderStatus(
-        provider=provider.name, model=provider.model, base_url=provider.base_url, ok=provider.test()
+        provider=provider.name,
+        model=provider.model,
+        base_url=provider.base_url,
+        ok=await provider.test(),
     )
 
 
 @router.put('/users/{user_id}/search-limit', response_model=SearchLimitRead)
-def update_search_limit(user_id: int, data: SearchLimitUpdate, db: DbSession) -> SearchLimitRead:
+async def update_search_limit(
+    user_id: int, data: SearchLimitUpdate, db: DbSession
+) -> SearchLimitRead:
     """Give a user their own daily search limit, or null to use the default again."""
     try:
-        return set_search_limit(db, user_id, data.search_daily_limit)
+        return await set_search_limit(db, user_id, data.search_daily_limit)
     except UserNotFoundError as err:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found') from err

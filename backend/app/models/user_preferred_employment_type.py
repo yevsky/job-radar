@@ -23,4 +23,6 @@ class UserPreferredEmploymentType(Base):
         primary_key=True,
     )
 
-    user: Mapped['User'] = relationship(back_populates='preferred_employment_types')
+    user: Mapped['User'] = relationship(
+        back_populates='preferred_employment_types', lazy='selectin'
+    )

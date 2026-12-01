@@ -20,7 +20,7 @@ Handler = Callable[[httpx.Request], httpx.Response]
 
 
 def make_reader(handler: Handler) -> TavilyPageReader:
-    client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     return TavilyPageReader(api_key='tvly-test-key', client=client)
 
 
@@ -28,18 +28,18 @@ def answer(status: int = 200, body: Any = PAGE) -> Handler:
     return lambda _request: httpx.Response(status, json=body)
 
 
-def test_returns_the_page_text_trimmed() -> None:
-    assert make_reader(answer()).read(LINK) == 'Python Developer at Codesky...'
+async def test_returns_the_page_text_trimmed() -> None:
+    assert await make_reader(answer()).read(LINK) == 'Python Developer at Codesky...'
 
 
-def test_sends_the_link_and_the_key() -> None:
+async def test_sends_the_link_and_the_key() -> None:
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         return httpx.Response(200, json=PAGE)
 
-    make_reader(handler).read(LINK)
+    await make_reader(handler).read(LINK)
 
     [request] = requests
     assert str(request.url) == TAVILY_EXTRACT_URL
@@ -61,22 +61,22 @@ def test_sends_the_link_and_the_key() -> None:
     ],
     ids=['401', '500', 'failed', 'blank', 'null', 'no-results', 'list', 'html'],
 )
-def test_any_problem_gives_none(handler: Handler) -> None:
-    assert make_reader(handler).read(LINK) is None
+async def test_any_problem_gives_none(handler: Handler) -> None:
+    assert await make_reader(handler).read(LINK) is None
 
 
-def test_no_connection_gives_none() -> None:
+async def test_no_connection_gives_none() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError('no route', request=request)
 
-    assert make_reader(handler).read(LINK) is None
+    assert await make_reader(handler).read(LINK) is None
 
 
-def test_timeout_gives_none() -> None:
+async def test_timeout_gives_none() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout('too slow', request=request)
 
-    assert make_reader(handler).read(LINK) is None
+    assert await make_reader(handler).read(LINK) is None
 
 
 def test_reader_is_built_only_with_a_tavily_key() -> None:
@@ -85,9 +85,9 @@ def test_reader_is_built_only_with_a_tavily_key() -> None:
     assert build_page_reader(None) is None
 
 
-def test_fake_reader_answers_from_its_pages_and_records_links() -> None:
+async def test_fake_reader_answers_from_its_pages_and_records_links() -> None:
     reader = FakePageReader({LINK: 'text'})
 
-    assert reader.read(LINK) == 'text'
-    assert reader.read('https://example.com/other') is None
+    assert await reader.read(LINK) == 'text'
+    assert await reader.read('https://example.com/other') is None
     assert reader.urls == [LINK, 'https://example.com/other']

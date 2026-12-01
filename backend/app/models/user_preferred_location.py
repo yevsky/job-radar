@@ -17,4 +17,4 @@ class UserPreferredLocation(Base):
     )
     location: Mapped[str] = mapped_column(String(100), primary_key=True)
 
-    user: Mapped['User'] = relationship(back_populates='preferred_locations')
+    user: Mapped['User'] = relationship(back_populates='preferred_locations', lazy='selectin')

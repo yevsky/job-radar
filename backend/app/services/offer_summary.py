@@ -7,7 +7,7 @@ by everyone who can see the offer. Asking again replaces it, e.g. after a better
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.base import AIProvider
 from app.ai.prompts import OFFER_SUMMARY_VERSION, offer_summary_messages
@@ -25,33 +25,33 @@ class NoDescriptionError(Exception):
     """The offer has no description (or only a line), so there is nothing to summarise."""
 
 
-def summarise_offer(
-    db: Session, provider: AIProvider, user_id: int, offer_id: int
+async def summarise_offer(
+    db: AsyncSession, provider: AIProvider, user_id: int, offer_id: int
 ) -> OfferSummaryRead:
     """Summarise an offer the user can see and keep the summary on the offer.
 
     Raises OfferNotFoundError, NoDescriptionError, or the AI errors (AIProviderError,
     AIOutputError); on an AI error the old summary, if any, stays.
     """
-    offer = get_visible_offer(db, offer_id, user_id)
+    offer = await get_visible_offer(db, offer_id, user_id)
     if len((offer.description or '').strip()) < MIN_DESCRIPTION_CHARS:
         raise NoDescriptionError
 
-    summary = generate(provider, offer_summary_messages(offer_as_import(offer)), OfferSummary)
+    summary = await generate(provider, offer_summary_messages(offer_as_import(offer)), OfferSummary)
     stored = summary.model_dump(mode='json')
     now = datetime.now(UTC)
     offer.summary = stored
     offer.summary_with = provider_label(provider)
     offer.summary_prompt_version = OFFER_SUMMARY_VERSION
     offer.summarized_at = now
-    db.commit()
+    await db.commit()
     return read_stored(offer, stored, now)
 
 
-def get_summary(db: Session, user_id: int, offer_id: int) -> OfferSummaryRead | None:
+async def get_summary(db: AsyncSession, user_id: int, offer_id: int) -> OfferSummaryRead | None:
     """The offer's summary, None if it has none yet. OfferNotFoundError if the user can't
     see the offer."""
-    return to_summary_read(get_visible_offer(db, offer_id, user_id))
+    return to_summary_read(await get_visible_offer(db, offer_id, user_id))
 
 
 def to_summary_read(offer: JobOffer) -> OfferSummaryRead | None:

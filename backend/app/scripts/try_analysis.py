@@ -7,6 +7,7 @@ gives to step 2, step 2's judgement and the points of each rubric part.
 Change SAMPLE_OFFER / SAMPLE_PROFILE to try your own case.
 """
 
+import asyncio
 import time
 
 from app.ai.base import AIProviderError
@@ -52,7 +53,7 @@ SAMPLE_PROFILE = ProfileRead(
 )
 
 
-def main() -> None:
+async def main() -> None:
     provider = ai_provider
     print(f'{provider.name}/{provider.model}, prompt {OFFER_ANALYSIS_VERSION}')
     offer, profile = SAMPLE_OFFER, SAMPLE_PROFILE
@@ -60,7 +61,7 @@ def main() -> None:
     started = time.perf_counter()
     step = 1
     try:
-        found = generate(
+        found = await generate(
             provider, offer_requirements_messages(offer, profile), OfferRequirementsOutput
         )
         requirements = with_offer_technologies(found.requirements, offer.technologies)
@@ -74,7 +75,7 @@ def main() -> None:
         print(f'\nFacts for step 2:\n{facts}\n')
         started = time.perf_counter()
         step = 2
-        judgement = generate(
+        judgement = await generate(
             provider, offer_judgement_messages(offer, profile, facts), OfferJudgementOutput
         )
         print(f'Step 2 took {time.perf_counter() - started:.1f} s\n')
@@ -97,4 +98,4 @@ def main() -> None:
 
 
 if __name__ == '__main__':
-    main()
+    asyncio.run(main())

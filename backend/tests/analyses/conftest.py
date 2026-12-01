@@ -4,8 +4,8 @@ import json
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.fake import FakeAIProvider
 from app.models import JobOffer, Resume
@@ -41,27 +41,29 @@ def provider(use_provider: UseProvider) -> FakeAIProvider:
     return fake
 
 
-def fill_profile(api: TestClient, token: str) -> None:
+async def fill_profile(api: AsyncClient, token: str) -> None:
     headers = auth_header(token)
     profile = {'desired_position': 'Python developer', 'experience_level': 'junior'}
-    api.put('/profile/me', json=profile, headers=headers)
-    api.put('/profile/me/skills', json={'skills': ['Python', 'FastAPI']}, headers=headers)
-    api.put('/profile/me/locations', json={'locations': ['Wrocław']}, headers=headers)
-    api.put('/profile/me/employment-types', json={'employment_types': ['b2b']}, headers=headers)
+    await api.put('/profile/me', json=profile, headers=headers)
+    await api.put('/profile/me/skills', json={'skills': ['Python', 'FastAPI']}, headers=headers)
+    await api.put('/profile/me/locations', json={'locations': ['Wrocław']}, headers=headers)
+    await api.put(
+        '/profile/me/employment-types', json={'employment_types': ['b2b']}, headers=headers
+    )
 
 
 @pytest.fixture
-def token(api: TestClient, access_token: str) -> str:
+async def token(api: AsyncClient, access_token: str) -> str:
     """A user with a filled profile: junior Python developer, Python + FastAPI, Wrocław, B2B."""
-    fill_profile(api, access_token)
+    await fill_profile(api, access_token)
     return access_token
 
 
 @pytest.fixture
-def other(api: TestClient) -> tuple[int, str]:
+async def other(api: AsyncClient) -> tuple[int, str]:
     """A second user with a filled profile: (user id, token)."""
-    user_id, other_token = register_and_login(api, 'other@example.com')
-    fill_profile(api, other_token)
+    user_id, other_token = await register_and_login(api, 'other@example.com')
+    await fill_profile(api, other_token)
     return user_id, other_token
 
 
@@ -78,18 +80,18 @@ def offer_fields(**overrides: Any) -> dict[str, Any]:
 
 
 @pytest.fixture
-def offer(db: Session) -> JobOffer:
+async def offer(db: AsyncSession) -> JobOffer:
     """A public offer everyone can see."""
     public = make_offer(source=SourceKind.POSTED, **offer_fields())
     db.add(public)
-    db.flush()
+    await db.flush()
     return public
 
 
-def add_resume(db: Session, user_id: int, label: str = 'Backend CV') -> Resume:
+async def add_resume(db: AsyncSession, user_id: int, label: str = 'Backend CV') -> Resume:
     resume = Resume(
         user_id=user_id, label=label, file_name='cv.pdf', text='Built 3 FastAPI services'
     )
     db.add(resume)
-    db.flush()
+    await db.flush()
     return resume

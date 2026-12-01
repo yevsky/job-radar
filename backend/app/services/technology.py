@@ -1,15 +1,17 @@
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Technology
 
 
-def get_or_create_technologies(db: Session, names: list[str]) -> list[Technology]:
+async def get_or_create_technologies(db: AsyncSession, names: list[str]) -> list[Technology]:
     """Return a Technology for each name, reusing existing rows regardless of letter case."""
     if not names:
         return []
     lowered = [name.lower() for name in names]
-    existing = db.scalars(select(Technology).where(func.lower(Technology.name).in_(lowered))).all()
+    existing = (
+        await db.scalars(select(Technology).where(func.lower(Technology.name).in_(lowered)))
+    ).all()
     by_key = {tech.name.lower(): tech for tech in existing}
 
     technologies = []
@@ -21,5 +23,5 @@ def get_or_create_technologies(db: Session, names: list[str]) -> list[Technology
             by_key[name.lower()] = tech
         technologies.append(tech)
 
-    db.flush()
+    await db.flush()
     return technologies

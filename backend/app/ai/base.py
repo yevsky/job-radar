@@ -68,6 +68,9 @@ ToolMessage = ChatMessage | ToolTurn | ToolResult
 class AIProvider(ABC):
     """One AI backend. Messages go in, the model's answer comes out as plain text.
 
+    Every call is async: while one request waits for the model (seconds, or minutes on a local
+    CPU), the server keeps answering other requests.
+
     Providers know nothing about our schemas: turning the text into a Pydantic model
     (and retrying on bad output) happens once, above them, in app/ai/structured.py.
     """
@@ -77,17 +80,21 @@ class AIProvider(ABC):
     base_url: str | None = None  # where requests go; None for providers without a server
 
     @abstractmethod
-    def chat(self, messages: list[ChatMessage], json_mode: bool = True) -> str:
+    async def chat(self, messages: list[ChatMessage], json_mode: bool = True) -> str:
         """Send the messages and return the answer text; raise AIProviderError on failure.
 
         json_mode asks the backend to answer with a JSON object only.
         """
 
     @abstractmethod
-    def test(self) -> bool:
+    async def test(self) -> bool:
         """Return True if the provider answers (server up, key valid). Never raises."""
 
-    def chat_tools(self, messages: list[ToolMessage], tools: list[ToolSpec]) -> ToolTurn:  # noqa: ARG002
+    async def chat_tools(
+        self,
+        messages: list[ToolMessage],  # noqa: ARG002
+        tools: list[ToolSpec],  # noqa: ARG002
+    ) -> ToolTurn:
         """Send the history and the tools; return the model's text and/or tool calls.
 
         Raises AIProviderError on failure. Providers without tool support keep this default.

@@ -2,8 +2,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi import status
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import ApplicationStatus as S
 from app.services.application import stale
@@ -18,7 +18,7 @@ def ago(days: int) -> datetime:
 
 
 @pytest.fixture
-def board(db: Session, registered_user_id: int) -> int:
+async def board(db: AsyncSession, registered_user_id: int) -> int:
     """Applications in every open status, some waiting longer than their rule allows."""
     rows: list[tuple[str, list[tuple[S, datetime]], datetime | None]] = [
         ('Old save', [(S.SAVED, ago(8))], None),
@@ -34,13 +34,13 @@ def board(db: Session, registered_user_id: int) -> int:
     for i, (title, steps, interview_at) in enumerate(rows):
         offer = make_offer(f'https://example.com/stale/{i}', title=title)
         db.add(offer)
-        db.flush()
-        track(db, registered_user_id, offer, steps, interview_at=interview_at)
+        await db.flush()
+        await track(db, registered_user_id, offer, steps, interview_at=interview_at)
     return registered_user_id
 
 
-def test_one_row_per_open_status_in_board_order(db: Session, board: int) -> None:
-    result = stale(db, board, now=NOW)
+async def test_one_row_per_open_status_in_board_order(db: AsyncSession, board: int) -> None:
+    result = await stale(db, board, now=NOW)
 
     assert [(s.stage, s.after_days, s.total) for s in result] == [
         ('saved', 7, 2),
@@ -51,8 +51,10 @@ def test_one_row_per_open_status_in_board_order(db: Session, board: int) -> None
     ]
 
 
-def test_lists_only_what_waited_too_long(db: Session, board: int) -> None:
-    result = {s.stage: [(i.title, i.days) for i in s.items] for s in stale(db, board, now=NOW)}
+async def test_lists_only_what_waited_too_long(db: AsyncSession, board: int) -> None:
+    result = {
+        s.stage: [(i.title, i.days) for i in s.items] for s in await stale(db, board, now=NOW)
+    }
 
     assert result == {
         'saved': [('Old save', 8)],
@@ -63,33 +65,33 @@ def test_lists_only_what_waited_too_long(db: Session, board: int) -> None:
     }
 
 
-def test_interview_still_ahead_is_not_stale(db: Session, board: int) -> None:
-    interview = next(s for s in stale(db, board, now=NOW) if s.stage == 'interview')
+async def test_interview_still_ahead_is_not_stale(db: AsyncSession, board: int) -> None:
+    interview = next(s for s in await stale(db, board, now=NOW) if s.stage == 'interview')
 
     assert 'Interview ahead' not in [i.title for i in interview.items]
 
 
-def test_longest_wait_first(db: Session, registered_user_id: int) -> None:
+async def test_longest_wait_first(db: AsyncSession, registered_user_id: int) -> None:
     for i, days in enumerate([11, 25, 14]):
         offer = make_offer(f'https://example.com/wait/{i}', company_name=f'Company {i}')
         db.add(offer)
-        db.flush()
-        track(db, registered_user_id, offer, [(S.APPLIED, ago(days))])
+        await db.flush()
+        await track(db, registered_user_id, offer, [(S.APPLIED, ago(days))])
 
-    applied = next(s for s in stale(db, registered_user_id, now=NOW) if s.stage == 'applied')
+    applied = next(s for s in await stale(db, registered_user_id, now=NOW) if s.stage == 'applied')
 
     assert [i.days for i in applied.items] == [25, 14, 11]
     assert applied.items[0].company_name == 'Company 1'
 
 
-def test_nothing_tracked_gives_empty_rows(db: Session, registered_user_id: int) -> None:
-    result = stale(db, registered_user_id, now=NOW)
+async def test_nothing_tracked_gives_empty_rows(db: AsyncSession, registered_user_id: int) -> None:
+    result = await stale(db, registered_user_id, now=NOW)
 
     assert all(s.total == 0 and s.items == [] for s in result)
 
 
-def test_stale_endpoint(api: TestClient, access_token: str) -> None:
-    response = api.get('/applications/stale', headers=auth_header(access_token))
+async def test_stale_endpoint(api: AsyncClient, access_token: str) -> None:
+    response = await api.get('/applications/stale', headers=auth_header(access_token))
 
     assert response.status_code == status.HTTP_200_OK
     assert [s['stage'] for s in response.json()] == [

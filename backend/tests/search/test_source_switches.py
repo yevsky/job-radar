@@ -4,8 +4,9 @@ from typing import Any
 
 import pytest
 from fastapi import status
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from httpx import AsyncClient
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_search_sources
 from app.main import app
@@ -25,7 +26,7 @@ def result(path: str) -> JobOfferImport:
 
 
 @pytest.fixture(autouse=True)
-def two_sources(api: TestClient) -> None:
+def two_sources(api: AsyncClient) -> None:
     """The server has two sources, 'tavily' and 'jsearch' (fakes)."""
     del api  # requested only for its cleanup of app.dependency_overrides
     sources = [
@@ -35,16 +36,18 @@ def two_sources(api: TestClient) -> None:
     app.dependency_overrides[get_search_sources] = lambda: sources
 
 
-def switch(api: TestClient, token: str, name: str, enabled: bool) -> Any:
-    return api.put(f'{ADMIN_URL}/{name}', json={'enabled': enabled}, headers=auth_header(token))
+async def switch(api: AsyncClient, token: str, name: str, enabled: bool) -> Any:
+    return await api.put(
+        f'{ADMIN_URL}/{name}', json={'enabled': enabled}, headers=auth_header(token)
+    )
 
 
-def search(api: TestClient, token: str) -> Any:
-    return api.post('/search', json=FORM, headers=auth_header(token))
+async def search(api: AsyncClient, token: str) -> Any:
+    return await api.post('/search', json=FORM, headers=auth_header(token))
 
 
-def found_via(api: TestClient, token: str) -> list[str]:
-    response = search(api, token)
+async def found_via(api: AsyncClient, token: str) -> list[str]:
+    response = await search(api, token)
     assert response.status_code == status.HTTP_200_OK, response.text
     return [r['found_via'] for r in response.json()['results']]
 
@@ -52,8 +55,8 @@ def found_via(api: TestClient, token: str) -> list[str]:
 # the admin side
 
 
-def test_every_source_starts_switched_on(api: TestClient, admin_token: str) -> None:
-    body = api.get(ADMIN_URL, headers=auth_header(admin_token)).json()
+async def test_every_source_starts_switched_on(api: AsyncClient, admin_token: str) -> None:
+    body = (await api.get(ADMIN_URL, headers=auth_header(admin_token))).json()
 
     assert [(s['name'], s['enabled'], s['ok']) for s in body] == [
         ('tavily', True, None),  # no check asked, so no real API call
@@ -61,27 +64,29 @@ def test_every_source_starts_switched_on(api: TestClient, admin_token: str) -> N
     ]
 
 
-def test_admin_switches_a_source_off(api: TestClient, admin_token: str) -> None:
-    response = switch(api, admin_token, 'jsearch', False)
+async def test_admin_switches_a_source_off(api: AsyncClient, admin_token: str) -> None:
+    response = await switch(api, admin_token, 'jsearch', False)
 
     assert response.status_code == status.HTTP_200_OK
     assert response.json()['enabled'] is False
     assert response.json()['updated_at'] is not None
-    listed = api.get(ADMIN_URL, headers=auth_header(admin_token)).json()
+    listed = (await api.get(ADMIN_URL, headers=auth_header(admin_token))).json()
     assert {s['name']: s['enabled'] for s in listed} == {'tavily': True, 'jsearch': False}
 
 
-def test_switch_remembers_who_flipped_it(api: TestClient, admin_token: str, db: Session) -> None:
-    switch(api, admin_token, 'tavily', False)
+async def test_switch_remembers_who_flipped_it(
+    api: AsyncClient, admin_token: str, db: AsyncSession
+) -> None:
+    await switch(api, admin_token, 'tavily', False)
 
-    me = api.get('/auth/me', headers=auth_header(admin_token)).json()
-    row = db.get(SearchSourceSwitch, 'tavily')
+    me = (await api.get('/auth/me', headers=auth_header(admin_token))).json()
+    row = await db.get(SearchSourceSwitch, 'tavily')
     assert row is not None
     assert row.updated_by_id == me['id']
 
 
-def test_switching_an_unknown_source_returns_404(api: TestClient, admin_token: str) -> None:
-    response = switch(api, admin_token, 'google', False)
+async def test_switching_an_unknown_source_returns_404(api: AsyncClient, admin_token: str) -> None:
+    response = await switch(api, admin_token, 'google', False)
 
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
@@ -89,69 +94,71 @@ def test_switching_an_unknown_source_returns_404(api: TestClient, admin_token: s
 # what users get
 
 
-def test_switched_off_source_is_left_out_of_every_search(
-    api: TestClient, admin_token: str, access_token: str
+async def test_switched_off_source_is_left_out_of_every_search(
+    api: AsyncClient, admin_token: str, access_token: str
 ) -> None:
-    switch(api, admin_token, 'jsearch', False)
+    await switch(api, admin_token, 'jsearch', False)
 
-    assert found_via(api, access_token) == ['tavily']
+    assert await found_via(api, access_token) == ['tavily']
 
 
-def test_switching_it_on_again_brings_it_back(
-    api: TestClient, admin_token: str, access_token: str
+async def test_switching_it_on_again_brings_it_back(
+    api: AsyncClient, admin_token: str, access_token: str
 ) -> None:
-    switch(api, admin_token, 'jsearch', False)
-    switch(api, admin_token, 'jsearch', True)
+    await switch(api, admin_token, 'jsearch', False)
+    await switch(api, admin_token, 'jsearch', True)
 
-    assert found_via(api, access_token) == ['tavily', 'jsearch']
+    assert await found_via(api, access_token) == ['tavily', 'jsearch']
 
 
-def test_user_sees_which_sources_are_switched_off(
-    api: TestClient, admin_token: str, access_token: str
+async def test_user_sees_which_sources_are_switched_off(
+    api: AsyncClient, admin_token: str, access_token: str
 ) -> None:
-    switch(api, admin_token, 'tavily', False)
+    await switch(api, admin_token, 'tavily', False)
 
-    body = api.get('/search/sources', headers=auth_header(access_token)).json()
+    body = (await api.get('/search/sources', headers=auth_header(access_token))).json()
 
     assert body['available'] == ['jsearch']
     assert body['turned_off'] == ['tavily']
 
 
-def test_users_own_choice_is_kept_while_a_source_is_off(
-    api: TestClient, admin_token: str, access_token: str
+async def test_users_own_choice_is_kept_while_a_source_is_off(
+    api: AsyncClient, admin_token: str, access_token: str
 ) -> None:
     """A user who chose only JSearch gets the other sources while JSearch is off, and only
     JSearch again once it is back on. Their saved choice never changes."""
-    api.put('/search/sources', json={'sources': ['jsearch']}, headers=auth_header(access_token))
-    switch(api, admin_token, 'jsearch', False)
+    await api.put(
+        '/search/sources', json={'sources': ['jsearch']}, headers=auth_header(access_token)
+    )
+    await switch(api, admin_token, 'jsearch', False)
 
-    assert found_via(api, access_token) == ['tavily']
-    chosen = api.get('/search/sources', headers=auth_header(access_token)).json()['chosen']
+    assert await found_via(api, access_token) == ['tavily']
+    chosen = (await api.get('/search/sources', headers=auth_header(access_token))).json()['chosen']
     assert chosen == ['jsearch']
 
-    switch(api, admin_token, 'jsearch', True)
-    assert found_via(api, access_token) == ['jsearch']
+    await switch(api, admin_token, 'jsearch', True)
+    assert await found_via(api, access_token) == ['jsearch']
 
 
-def test_user_cannot_choose_a_switched_off_source(
-    api: TestClient, admin_token: str, access_token: str
+async def test_user_cannot_choose_a_switched_off_source(
+    api: AsyncClient, admin_token: str, access_token: str
 ) -> None:
-    switch(api, admin_token, 'jsearch', False)
+    await switch(api, admin_token, 'jsearch', False)
 
-    response = api.put(
+    response = await api.put(
         '/search/sources', json={'sources': ['jsearch']}, headers=auth_header(access_token)
     )
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
-def test_with_every_source_off_search_returns_503_and_costs_nothing(
-    api: TestClient, admin_token: str, access_token: str, db: Session
+async def test_with_every_source_off_search_returns_503_and_costs_nothing(
+    api: AsyncClient, admin_token: str, access_token: str, db: AsyncSession
 ) -> None:
-    switch(api, admin_token, 'tavily', False)
-    switch(api, admin_token, 'jsearch', False)
+    await switch(api, admin_token, 'tavily', False)
+    await switch(api, admin_token, 'jsearch', False)
 
-    response = search(api, access_token)
+    response = await search(api, access_token)
 
     assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
-    assert db.query(SearchRun).count() == 0
+    assert await db.scalar(select(func.count()).select_from(SearchRun)) == 0

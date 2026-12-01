@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 from fastapi import status
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.fake import FakeAIProvider
 from app.core.config import settings
@@ -43,8 +43,8 @@ def thin_result(**overrides: Any) -> dict[str, Any]:
     return body
 
 
-def save(api: TestClient, token: str, **overrides: Any) -> Any:
-    return api.post(URL, json=thin_result(**overrides), headers=auth_header(token))
+async def save(api: AsyncClient, token: str, **overrides: Any) -> Any:
+    return await api.post(URL, json=thin_result(**overrides), headers=auth_header(token))
 
 
 @pytest.fixture
@@ -63,10 +63,10 @@ def pages(use_pages: UsePages) -> FakePageReader:
     return reader
 
 
-def test_empty_fields_are_filled_from_the_page(
-    api: TestClient, access_token: str, provider: FakeAIProvider, pages: FakePageReader
+async def test_empty_fields_are_filled_from_the_page(
+    api: AsyncClient, access_token: str, provider: FakeAIProvider, pages: FakePageReader
 ) -> None:
-    response = save(api, access_token)
+    response = await save(api, access_token)
 
     assert response.status_code == status.HTTP_201_CREATED
     body = response.json()
@@ -81,22 +81,22 @@ def test_empty_fields_are_filled_from_the_page(
     assert PAGE_TEXT in provider.calls[0][1].content
 
 
-def test_filled_fields_are_stored(
-    api: TestClient, access_token: str, provider: FakeAIProvider, pages: FakePageReader
+async def test_filled_fields_are_stored(
+    api: AsyncClient, access_token: str, provider: FakeAIProvider, pages: FakePageReader
 ) -> None:
     del provider, pages
-    offer_id = save(api, access_token).json()['id']
+    offer_id = (await save(api, access_token)).json()['id']
 
-    details = api.get(f'/job-offers/{offer_id}', headers=auth_header(access_token)).json()
+    details = (await api.get(f'/job-offers/{offer_id}', headers=auth_header(access_token))).json()
     assert details['location'] == 'Wrocław'
     assert details['technologies'] == ['FastAPI', 'Python']
 
 
-def test_what_the_source_gave_is_never_overwritten(
-    api: TestClient, access_token: str, provider: FakeAIProvider, pages: FakePageReader
+async def test_what_the_source_gave_is_never_overwritten(
+    api: AsyncClient, access_token: str, provider: FakeAIProvider, pages: FakePageReader
 ) -> None:
     del provider, pages
-    response = save(
+    response = await save(
         api,
         access_token,
         location='Remote',
@@ -117,11 +117,11 @@ def test_what_the_source_gave_is_never_overwritten(
     assert body['deadline'].startswith('2026-12-15')  # the source gave none, so it's filled
 
 
-def test_without_a_page_the_results_description_is_parsed(
-    api: TestClient, access_token: str, provider: FakeAIProvider, use_pages: UsePages
+async def test_without_a_page_the_results_description_is_parsed(
+    api: AsyncClient, access_token: str, provider: FakeAIProvider, use_pages: UsePages
 ) -> None:
     use_pages(FakePageReader())  # the page can't be read
-    response = save(api, access_token, description='Python, FastAPI, Wrocław, junior.')
+    response = await save(api, access_token, description='Python, FastAPI, Wrocław, junior.')
 
     body = response.json()
     assert body['enriched'] is True
@@ -130,65 +130,65 @@ def test_without_a_page_the_results_description_is_parsed(
     assert 'Python, FastAPI, Wrocław, junior.' in provider.calls[0][1].content
 
 
-def test_without_a_tavily_key_the_description_is_parsed(
-    api: TestClient, access_token: str, provider: FakeAIProvider, use_pages: UsePages
+async def test_without_a_tavily_key_the_description_is_parsed(
+    api: AsyncClient, access_token: str, provider: FakeAIProvider, use_pages: UsePages
 ) -> None:
     del provider
     use_pages(None)
 
-    response = save(api, access_token, description='Python, FastAPI, Wrocław, junior.')
+    response = await save(api, access_token, description='Python, FastAPI, Wrocław, junior.')
 
     assert response.json()['enriched'] is True
 
 
-def test_without_page_or_description_the_ai_is_not_called(
-    api: TestClient, access_token: str, provider: FakeAIProvider, use_pages: UsePages
+async def test_without_page_or_description_the_ai_is_not_called(
+    api: AsyncClient, access_token: str, provider: FakeAIProvider, use_pages: UsePages
 ) -> None:
     use_pages(FakePageReader())
 
-    response = save(api, access_token)
+    response = await save(api, access_token)
 
     assert response.status_code == status.HTTP_201_CREATED
     assert response.json()['enriched'] is False
     assert provider.calls == []
 
 
-def test_ai_down_still_saves_the_offer(
-    api: TestClient,
+async def test_ai_down_still_saves_the_offer(
+    api: AsyncClient,
     access_token: str,
     use_provider: UseProvider,
     pages: FakePageReader,
-    db: Session,
+    db: AsyncSession,
 ) -> None:
     del pages
     use_provider(FakeAIProvider(fail=True))
 
-    response = save(api, access_token)
+    response = await save(api, access_token)
 
     assert response.status_code == status.HTTP_201_CREATED
     body = response.json()
     assert body['enriched'] is False
     assert body['location'] is None
-    assert db.get(JobOffer, body['id']) is not None
+    assert await db.get(JobOffer, body['id']) is not None
 
 
-def test_bad_ai_answers_still_save_the_offer(
-    api: TestClient, access_token: str, use_provider: UseProvider, pages: FakePageReader
+async def test_bad_ai_answers_still_save_the_offer(
+    api: AsyncClient, access_token: str, use_provider: UseProvider, pages: FakePageReader
 ) -> None:
     del pages
     use_provider(FakeAIProvider(responses=['no json here']))
 
-    response = save(api, access_token)
+    response = await save(api, access_token)
 
     assert response.status_code == status.HTTP_201_CREATED
     assert response.json()['enriched'] is False
 
 
-def test_saving_the_same_link_again_does_not_call_the_ai(
-    api: TestClient, access_token: str, provider: FakeAIProvider, pages: FakePageReader
+async def test_saving_the_same_link_again_does_not_call_the_ai(
+    api: AsyncClient, access_token: str, provider: FakeAIProvider, pages: FakePageReader
 ) -> None:
-    first = save(api, access_token)
-    second = save(api, access_token)
+    first = await save(api, access_token)
+    second = await save(api, access_token)
 
     assert second.status_code == status.HTTP_200_OK
     assert second.json()['id'] == first.json()['id']
@@ -198,8 +198,8 @@ def test_saving_the_same_link_again_does_not_call_the_ai(
     assert pages.urls == [LINK]
 
 
-def test_enrichment_can_be_switched_off(
-    api: TestClient,
+async def test_enrichment_can_be_switched_off(
+    api: AsyncClient,
     access_token: str,
     provider: FakeAIProvider,
     pages: FakePageReader,
@@ -207,7 +207,7 @@ def test_enrichment_can_be_switched_off(
 ) -> None:
     monkeypatch.setattr(settings, 'ai_enrich_saved_results', False)
 
-    response = save(api, access_token)
+    response = await save(api, access_token)
 
     assert response.status_code == status.HTTP_201_CREATED
     assert response.json()['enriched'] is False

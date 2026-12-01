@@ -94,27 +94,27 @@ def test_query_rejects_wrong_input(fields: dict[str, object]) -> None:
 # FakeSearchSource
 
 
-def test_fake_returns_its_results() -> None:
+async def test_fake_returns_its_results() -> None:
     results = [make_result(1), make_result(2)]
     source = FakeSearchSource(results=results)
-    page = source.search(QUERY, limit=10)
+    page = await source.search(QUERY, limit=10)
     assert page.offers == results
     assert page.has_more is False
 
 
-def test_fake_respects_limit_and_has_more() -> None:
+async def test_fake_respects_limit_and_has_more() -> None:
     source = FakeSearchSource(results=[make_result(n) for n in range(5)])
-    page = source.search(QUERY, limit=2)
+    page = await source.search(QUERY, limit=2)
     assert len(page.offers) == 2
     assert page.has_more is True
 
 
-def test_fake_returns_the_asked_page() -> None:
+async def test_fake_returns_the_asked_page() -> None:
     source = FakeSearchSource(results=[make_result(n) for n in range(5)])
 
-    second = source.search(QUERY.model_copy(update={'page': 2}), limit=2)
-    third = source.search(QUERY.model_copy(update={'page': 3}), limit=2)
-    fourth = source.search(QUERY.model_copy(update={'page': 4}), limit=2)
+    second = await source.search(QUERY.model_copy(update={'page': 2}), limit=2)
+    third = await source.search(QUERY.model_copy(update={'page': 3}), limit=2)
+    fourth = await source.search(QUERY.model_copy(update={'page': 4}), limit=2)
 
     assert [o.title for o in second.offers] == ['Backend Developer 2', 'Backend Developer 3']
     assert second.has_more is True
@@ -127,28 +127,28 @@ def test_fake_uses_no_filters() -> None:
     assert FakeSearchSource().features == frozenset()
 
 
-def test_fake_records_queries() -> None:
+async def test_fake_records_queries() -> None:
     source = FakeSearchSource()
     other = SearchQuery(position='Java developer')
-    source.search(QUERY, limit=10)
-    source.search(other, limit=10)
+    await source.search(QUERY, limit=10)
+    await source.search(other, limit=10)
     assert source.queries == [QUERY, other]
 
 
-def test_fake_without_results_returns_empty_list() -> None:
-    assert FakeSearchSource().search(QUERY, limit=10).offers == []
+async def test_fake_without_results_returns_empty_list() -> None:
+    assert (await FakeSearchSource().search(QUERY, limit=10)).offers == []
 
 
-def test_failing_fake_raises_and_still_records_query() -> None:
+async def test_failing_fake_raises_and_still_records_query() -> None:
     source = FakeSearchSource(name='broken', fail=True)
     with pytest.raises(SearchSourceError, match='broken'):
-        source.search(QUERY, limit=10)
+        await source.search(QUERY, limit=10)
     assert source.queries == [QUERY]
 
 
-def test_test_method_reports_health() -> None:
-    assert FakeSearchSource().test() is True
-    assert FakeSearchSource(fail=True).test() is False
+async def test_test_method_reports_health() -> None:
+    assert await FakeSearchSource().test() is True
+    assert await FakeSearchSource(fail=True).test() is False
 
 
 def test_name_defaults_to_fake() -> None:

@@ -9,7 +9,8 @@ from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import Select, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models import Application, ApplicationStatusChange, JobOffer
 from app.models.enums import ApplicationStatus
@@ -107,24 +108,28 @@ def _owned(user_id: int) -> Select[tuple[Application]]:
     )
 
 
-def list_applications(
-    db: Session, user_id: int, status: ApplicationStatus | None = None
+async def list_applications(
+    db: AsyncSession, user_id: int, status: ApplicationStatus | None = None
 ) -> Sequence[Application]:
     query = _owned(user_id)
     if status is not None:
         query = query.where(Application.status == status)
-    return db.scalars(query.order_by(Application.updated_at.desc(), Application.id.desc())).all()
+    return (
+        await db.scalars(query.order_by(Application.updated_at.desc(), Application.id.desc()))
+    ).all()
 
 
-def get_application(db: Session, user_id: int, application_id: int) -> Application:
-    application = db.scalar(_owned(user_id).where(Application.id == application_id))
+async def get_application(db: AsyncSession, user_id: int, application_id: int) -> Application:
+    application = await db.scalar(_owned(user_id).where(Application.id == application_id))
     if application is None:
         raise ApplicationNotFoundError
     return application
 
 
-def get_history(db: Session, user_id: int, application_id: int) -> list[StatusChangeRead]:
-    application = get_application(db, user_id, application_id)
+async def get_history(
+    db: AsyncSession, user_id: int, application_id: int
+) -> list[StatusChangeRead]:
+    application = await get_application(db, user_id, application_id)
     return [
         StatusChangeRead(status=c.status, changed_at=c.changed_at)
         for c in application.status_changes
@@ -139,15 +144,17 @@ def _record(application: Application, status: ApplicationStatus, at: datetime) -
     application.status_changes.append(ApplicationStatusChange(status=status, changed_at=at))
 
 
-def create_application(
-    db: Session, user_id: int, data: ApplicationCreate
+async def create_application(
+    db: AsyncSession, user_id: int, data: ApplicationCreate
 ) -> tuple[Application, bool]:
     """Start tracking an offer. Returns (application, created); an existing one comes back as is."""
-    offer = db.scalar(select(JobOffer).where(JobOffer.id == data.job_offer_id, visible_to(user_id)))
+    offer = await db.scalar(
+        select(JobOffer).where(JobOffer.id == data.job_offer_id, visible_to(user_id))
+    )
     if offer is None:
         raise OfferNotFoundError
 
-    existing = db.scalar(_owned(user_id).where(Application.job_offer_id == offer.id))
+    existing = await db.scalar(_owned(user_id).where(Application.job_offer_id == offer.id))
     if existing is not None:
         return existing, False
 
@@ -163,15 +170,15 @@ def create_application(
     )
     _record(application, data.status, now)
     db.add(application)
-    db.commit()
-    return get_application(db, user_id, application.id), True
+    await db.commit()
+    return await get_application(db, user_id, application.id), True
 
 
-def update_application(
-    db: Session, user_id: int, application_id: int, data: ApplicationUpdate
+async def update_application(
+    db: AsyncSession, user_id: int, application_id: int, data: ApplicationUpdate
 ) -> Application:
     """Change the fields that were sent. A new status is added to the history."""
-    application = get_application(db, user_id, application_id)
+    application = await get_application(db, user_id, application_id)
     sent = data.model_fields_set
     now = datetime.now(UTC)
 
@@ -191,36 +198,40 @@ def update_application(
             application.applied_at = now
 
     application.updated_at = now
-    db.commit()
-    return get_application(db, user_id, application_id)
+    await db.commit()
+    return await get_application(db, user_id, application_id)
 
 
-def delete_application(db: Session, user_id: int, application_id: int) -> None:
-    db.delete(get_application(db, user_id, application_id))
-    db.commit()
+async def delete_application(db: AsyncSession, user_id: int, application_id: int) -> None:
+    await db.delete(await get_application(db, user_id, application_id))
+    await db.commit()
 
 
 # ---- saved offers (a shortcut over applications with status `saved`) -----------------------
 
 
-def list_saved(db: Session, user_id: int) -> list[SavedJobRead]:
-    rows = db.scalars(
-        _owned(user_id)
-        .where(Application.status == SAVED)
-        .order_by(Application.created_at.desc(), Application.id.desc())
+async def list_saved(db: AsyncSession, user_id: int) -> list[SavedJobRead]:
+    rows = (
+        await db.scalars(
+            _owned(user_id)
+            .where(Application.status == SAVED)
+            .order_by(Application.created_at.desc(), Application.id.desc())
+        )
     ).all()
     return [to_saved(row) for row in rows]
 
 
-def save_offer(db: Session, user_id: int, job_offer_id: int) -> tuple[SavedJobRead, bool]:
+async def save_offer(
+    db: AsyncSession, user_id: int, job_offer_id: int
+) -> tuple[SavedJobRead, bool]:
     """Save an offer. If it already has an application (saved or further), that one is returned."""
-    application, created = create_application(
+    application, created = await create_application(
         db, user_id, ApplicationCreate(job_offer_id=job_offer_id, status=SAVED)
     )
     return to_saved(application), created
 
 
-def unsave_offer(db: Session, user_id: int, job_offer_id: int) -> bool:
+async def unsave_offer(db: AsyncSession, user_id: int, job_offer_id: int) -> bool:
     """Remove a saved offer. An offer the user already applied to is not touched.
 
     A private offer the user added (kept from a search, sent from the browser, added by
@@ -228,7 +239,7 @@ def unsave_offer(db: Session, user_id: int, job_offer_id: int) -> bool:
     (the foreign keys cascade). A public offer stays for everyone else. Returns True when
     the offer itself was deleted.
     """
-    application = db.scalar(
+    application = await db.scalar(
         select(Application).where(
             Application.user_id == user_id,
             Application.job_offer_id == job_offer_id,
@@ -237,24 +248,24 @@ def unsave_offer(db: Session, user_id: int, job_offer_id: int) -> bool:
     )
     if application is None:
         raise NotSavedError
-    offer = db.get(JobOffer, job_offer_id)
+    offer = await db.get(JobOffer, job_offer_id)
     deleted = offer is not None and offer.owner_id == user_id
-    db.delete(offer if deleted else application)
-    db.commit()
+    await db.delete(offer if deleted else application)
+    await db.commit()
     return deleted
 
 
 # ---- calendar ------------------------------------------------------------------------------
 
 
-def calendar(db: Session, user_id: int, start: date, end: date) -> list[CalendarEvent]:
+async def calendar(db: AsyncSession, user_id: int, start: date, end: date) -> list[CalendarEvent]:
     """Applied dates, status changes, interviews and offer deadlines between two days (UTC)."""
 
     def inside(moment: datetime | None) -> bool:
         return moment is not None and start <= moment.astimezone(UTC).date() <= end
 
     events: list[CalendarEvent] = []
-    for application in list_applications(db, user_id):
+    for application in await list_applications(db, user_id):
         offer = application.job_offer
 
         def event(
@@ -343,13 +354,13 @@ def _monday(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
-def stats(
-    db: Session, user_id: int, range_: StatsRange, now: datetime | None = None
+async def stats(
+    db: AsyncSession, user_id: int, range_: StatsRange, now: datetime | None = None
 ) -> ApplicationStats:
     """Funnel, outcomes and weekly counts for the applications sent in the range."""
     now = now or datetime.now(UTC)
     since = now - timedelta(days=RANGE_DAYS[range_]) if range_ in RANGE_DAYS else None
-    applications = list_applications(db, user_id)
+    applications = await list_applications(db, user_id)
 
     sent = [
         (a, at)
@@ -418,13 +429,13 @@ def _in_status_since(application: Application) -> datetime:
     return application.updated_at
 
 
-def stale(db: Session, user_id: int, now: datetime | None = None) -> list[StaleStage]:
+async def stale(db: AsyncSession, user_id: int, now: datetime | None = None) -> list[StaleStage]:
     """For each open status, how many applications sit in it and which have waited too long.
 
     An interview still ahead isn't stale; one that happened counts from the interview day.
     """
     now = now or datetime.now(UTC)
-    applications = list_applications(db, user_id)
+    applications = await list_applications(db, user_id)
     stages: list[StaleStage] = []
     for stage, after_days in STALE_AFTER_DAYS.items():
         in_stage = [a for a in applications if a.status == stage]

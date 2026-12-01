@@ -1,5 +1,5 @@
 from fastapi import status
-from fastapi.testclient import TestClient
+from httpx import AsyncClient
 
 from app.ai.fake import FakeAIProvider
 from tests.conftest import UseProvider
@@ -8,22 +8,22 @@ from tests.helpers import auth_header
 URL = '/admin/ai-provider'
 
 
-def test_admin_sees_provider_model_and_that_it_works(
-    api: TestClient, admin_token: str, use_provider: UseProvider
+async def test_admin_sees_provider_model_and_that_it_works(
+    api: AsyncClient, admin_token: str, use_provider: UseProvider
 ) -> None:
     use_provider(FakeAIProvider())
 
-    response = api.get(URL, headers=auth_header(admin_token))
+    response = await api.get(URL, headers=auth_header(admin_token))
 
     assert response.status_code == status.HTTP_200_OK
     assert response.json() == {'provider': 'fake', 'model': 'fake', 'base_url': None, 'ok': True}
 
 
-def test_admin_sees_a_provider_that_doesnt_answer(
-    api: TestClient, admin_token: str, use_provider: UseProvider
+async def test_admin_sees_a_provider_that_doesnt_answer(
+    api: AsyncClient, admin_token: str, use_provider: UseProvider
 ) -> None:
     use_provider(FakeAIProvider(fail=True))
 
-    response = api.get(URL, headers=auth_header(admin_token))
+    response = await api.get(URL, headers=auth_header(admin_token))
 
     assert response.json()['ok'] is False

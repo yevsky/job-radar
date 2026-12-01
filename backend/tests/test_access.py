@@ -9,7 +9,7 @@ import re
 
 import pytest
 from fastapi import status
-from fastapi.testclient import TestClient
+from httpx import AsyncClient
 
 from app.main import app
 from tests.helpers import auth_header
@@ -45,20 +45,20 @@ def test_public_routes_still_exist() -> None:
 
 
 @pytest.mark.parametrize('route', PROTECTED, ids=route_id)
-def test_route_needs_a_login(api: TestClient, route: tuple[str, str]) -> None:
+async def test_route_needs_a_login(api: AsyncClient, route: tuple[str, str]) -> None:
     method, path = route
 
-    response = api.request(method, concrete(path))
+    response = await api.request(method, concrete(path))
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 @pytest.mark.parametrize('route', ADMIN_ONLY, ids=route_id)
-def test_admin_route_refuses_a_normal_user(
-    api: TestClient, access_token: str, route: tuple[str, str]
+async def test_admin_route_refuses_a_normal_user(
+    api: AsyncClient, access_token: str, route: tuple[str, str]
 ) -> None:
     method, path = route
 
-    response = api.request(method, concrete(path), headers=auth_header(access_token))
+    response = await api.request(method, concrete(path), headers=auth_header(access_token))
 
     assert response.status_code == status.HTTP_403_FORBIDDEN

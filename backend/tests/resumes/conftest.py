@@ -2,7 +2,7 @@ import json
 from typing import Any, override
 
 import pytest
-from fastapi.testclient import TestClient
+from httpx import AsyncClient
 
 from app.ai.base import ChatMessage
 from app.ai.fake import FakeAIProvider
@@ -53,11 +53,11 @@ class CvProvider(FakeAIProvider):
         self.insights = insights or answer(INSIGHTS)
 
     @override
-    def chat(self, messages: list[ChatMessage], json_mode: bool = True) -> str:
+    async def chat(self, messages: list[ChatMessage], json_mode: bool = True) -> str:
         if is_insights_call(messages):
             self.calls.append(list(messages))
             return self.insights
-        return super().chat(messages, json_mode)
+        return await super().chat(messages, json_mode)
 
     def extract_calls(self) -> list[list[ChatMessage]]:
         return [m for m in self.calls if not is_insights_call(m)]
@@ -66,15 +66,15 @@ class CvProvider(FakeAIProvider):
         return [m for m in self.calls if is_insights_call(m)]
 
 
-def upload(
-    api: TestClient,
+async def upload(
+    api: AsyncClient,
     token: str,
     label: str = 'Backend CV',
     content: bytes = CV_PDF,
     file_name: str = 'anna-cv.pdf',
     content_type: str = 'application/pdf',
 ) -> Any:
-    return api.post(
+    return await api.post(
         '/resumes',
         files={'file': (file_name, content, content_type)},
         data={'label': label},

@@ -35,9 +35,9 @@ class SearchSource(ABC):
     features: frozenset[SourceFeature] = frozenset()
 
     @abstractmethod
-    def search(self, query: SearchQuery, limit: int) -> SourcePage:
+    async def search(self, query: SearchQuery, limit: int) -> SourcePage:
         """Return page `query.page` of at most `limit` offers; raise SearchSourceError."""
 
     @abstractmethod
-    def test(self) -> bool:
+    async def test(self) -> bool:
         """Return True if the source works (key valid, API reachable). Never raises."""

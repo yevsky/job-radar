@@ -36,14 +36,16 @@ class User(Base):
         onupdate=lambda: datetime.now(UTC),
     )
 
-    role: Mapped['Role'] = relationship(back_populates='users')
+    role: Mapped['Role'] = relationship(back_populates='users', lazy='selectin')
     profile: Mapped['UserProfile | None'] = relationship(
-        back_populates='user', cascade='all, delete-orphan'
+        lazy='selectin', back_populates='user', cascade='all, delete-orphan'
     )
     preferred_locations: Mapped[list['UserPreferredLocation']] = relationship(
-        back_populates='user', cascade='all, delete-orphan'
+        lazy='selectin', back_populates='user', cascade='all, delete-orphan'
     )
     preferred_employment_types: Mapped[list['UserPreferredEmploymentType']] = relationship(
-        back_populates='user', cascade='all, delete-orphan'
+        lazy='selectin', back_populates='user', cascade='all, delete-orphan'
     )
-    technologies: Mapped[list['Technology']] = relationship(secondary='user_technologies')
+    technologies: Mapped[list['Technology']] = relationship(
+        secondary='user_technologies', lazy='selectin'
+    )

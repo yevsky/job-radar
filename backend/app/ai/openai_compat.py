@@ -132,7 +132,7 @@ class OpenAICompatProvider(AIProvider):
         api_key: str,
         model: str,
         timeout: float,
-        http_client: httpx2.Client | None = None,
+        http_client: httpx2.AsyncClient | None = None,
         max_tokens: int | None = None,
         max_retries: int = 0,
     ) -> None:
@@ -140,7 +140,7 @@ class OpenAICompatProvider(AIProvider):
         self.max_tokens = max_tokens
         self.model = model
         self.base_url = base_url
-        self.client = openai.OpenAI(
+        self.client = openai.AsyncOpenAI(
             base_url=base_url,
             api_key=api_key,
             timeout=timeout,
@@ -151,9 +151,9 @@ class OpenAICompatProvider(AIProvider):
         )
 
     @override
-    def chat(self, messages: list[ChatMessage], json_mode: bool = True) -> str:
+    async def chat(self, messages: list[ChatMessage], json_mode: bool = True) -> str:
         try:
-            response = self.client.chat.completions.create(
+            response = await self.client.chat.completions.create(
                 model=self.model,
                 messages=[to_openai(message) for message in messages],
                 temperature=0,
@@ -179,9 +179,9 @@ class OpenAICompatProvider(AIProvider):
         return content
 
     @override
-    def chat_tools(self, messages: list[ToolMessage], tools: list[ToolSpec]) -> ToolTurn:
+    async def chat_tools(self, messages: list[ToolMessage], tools: list[ToolSpec]) -> ToolTurn:
         try:
-            response = self.client.chat.completions.create(
+            response = await self.client.chat.completions.create(
                 model=self.model,
                 messages=[
                     tool_message_to_openai(message, needs_signature=self.name == 'gemini')
@@ -218,14 +218,14 @@ class OpenAICompatProvider(AIProvider):
         return ToolTurn(text=text, tool_calls=calls, raw=response)
 
     @override
-    def test(self) -> bool:
+    async def test(self) -> bool:
         """True if the server answers, the key works and the model is there.
 
         Asks for the model list instead of sending a prompt: it's free and quick, and it
         doesn't make Ollama load the model into memory.
         """
         try:
-            ids = [model.id for model in self.client.models.list()]
+            ids = [model.id async for model in self.client.models.list()]
         # OpenAIError: down, bad key, ...; the others: a body that isn't a model list
         except (openai.OpenAIError, AttributeError, TypeError, ValueError):
             return False
