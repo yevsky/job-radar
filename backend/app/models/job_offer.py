@@ -82,4 +82,6 @@ class JobOffer(Base):
         onupdate=lambda: datetime.now(UTC),
     )
 
-    technologies: Mapped[list['Technology']] = relationship(secondary=job_offer_technologies)
+    technologies: Mapped[list['Technology']] = relationship(
+        secondary=job_offer_technologies, lazy='selectin'
+    )

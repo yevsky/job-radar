@@ -2,8 +2,8 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi import status
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import JobOffer
 from app.models.enums import ApplicationStatus as S
@@ -19,7 +19,7 @@ def ago(days: int) -> datetime:
 
 
 @pytest.fixture
-def history(db: Session, registered_user_id: int) -> int:
+async def history(db: AsyncSession, registered_user_id: int) -> int:
     """Five applications with different fates, plus one offer that is only saved."""
     fates: list[list[tuple[S, datetime]]] = [
         [
@@ -37,13 +37,13 @@ def history(db: Session, registered_user_id: int) -> int:
     for i, steps in enumerate(fates):
         offer = make_offer(f'https://example.com/jobs/{i}')
         db.add(offer)
-        db.flush()
-        track(db, registered_user_id, offer, steps)
+        await db.flush()
+        await track(db, registered_user_id, offer, steps)
     return registered_user_id
 
 
-def test_funnel_counts_how_far_applications_got(db: Session, history: int) -> None:
-    result = stats(db, history, '30d', now=NOW)
+async def test_funnel_counts_how_far_applications_got(db: AsyncSession, history: int) -> None:
+    result = await stats(db, history, '30d', now=NOW)
 
     assert [(f.stage, f.reached) for f in result.funnel] == [
         ('applied', 4),
@@ -54,15 +54,17 @@ def test_funnel_counts_how_far_applications_got(db: Session, history: int) -> No
     ]
 
 
-def test_all_time_includes_old_applications(db: Session, history: int) -> None:
-    result = stats(db, history, 'all', now=NOW)
+async def test_all_time_includes_old_applications(db: AsyncSession, history: int) -> None:
+    result = await stats(db, history, 'all', now=NOW)
 
     assert result.funnel[0].reached == 5
     assert result.funnel[3].reached == 2  # plus the offer declined 38 days ago
 
 
-def test_outcomes_say_where_stopped_applications_are_now(db: Session, history: int) -> None:
-    result = stats(db, history, '30d', now=NOW)
+async def test_outcomes_say_where_stopped_applications_are_now(
+    db: AsyncSession, history: int
+) -> None:
+    result = await stats(db, history, '30d', now=NOW)
 
     assert {(o.stage, o.status, o.count) for o in result.outcomes} == {
         ('applied', 'rejected', 1),
@@ -71,8 +73,8 @@ def test_outcomes_say_where_stopped_applications_are_now(db: Session, history: i
     }
 
 
-def test_weekly_counts_saved_and_applied(db: Session, history: int) -> None:
-    result = stats(db, history, '30d', now=NOW)
+async def test_weekly_counts_saved_and_applied(db: AsyncSession, history: int) -> None:
+    result = await stats(db, history, '30d', now=NOW)
 
     weeks = {w.week_start: (w.saved, w.applied) for w in result.weekly}
     assert all(start.weekday() == 0 for start in weeks)
@@ -83,8 +85,8 @@ def test_weekly_counts_saved_and_applied(db: Session, history: int) -> None:
     assert sum(applied for _, applied in weeks.values()) == 4
 
 
-def test_weekly_counts_first_replies(db: Session, history: int) -> None:
-    result = stats(db, history, '30d', now=NOW)
+async def test_weekly_counts_first_replies(db: AsyncSession, history: int) -> None:
+    result = await stats(db, history, '30d', now=NOW)
 
     weeks = {w.week_start: w.replied for w in result.weekly}
     assert weeks[date(2026, 11, 2)] == 2  # screening 15 and 14 days ago
@@ -92,12 +94,14 @@ def test_weekly_counts_first_replies(db: Session, history: int) -> None:
     assert weeks[date(2026, 11, 16)] == 0
 
 
-def test_replied_counts_good_and_bad_answers(db: Session, history: int) -> None:
-    assert stats(db, history, '30d', now=NOW).replied == 4  # 3 moved on, 1 rejected
-    assert stats(db, history, 'all', now=NOW).replied == 5  # plus the old offer
+async def test_replied_counts_good_and_bad_answers(db: AsyncSession, history: int) -> None:
+    assert (await stats(db, history, '30d', now=NOW)).replied == 4  # 3 moved on, 1 rejected
+    assert (await stats(db, history, 'all', now=NOW)).replied == 5  # plus the old offer
 
 
-def test_silence_and_own_steps_are_not_replies(db: Session, registered_user_id: int) -> None:
+async def test_silence_and_own_steps_are_not_replies(
+    db: AsyncSession, registered_user_id: int
+) -> None:
     fates: list[list[tuple[S, datetime]]] = [
         [(S.APPLIED, ago(12))],  # no answer yet
         [(S.APPLIED, ago(10)), (S.DECLINED, ago(2))],  # the user withdrew
@@ -107,17 +111,17 @@ def test_silence_and_own_steps_are_not_replies(db: Session, registered_user_id: 
     for i, steps in enumerate(fates):
         offer = make_offer(f'https://example.com/quiet/{i}')
         db.add(offer)
-        db.flush()
-        track(db, registered_user_id, offer, steps)
+        await db.flush()
+        await track(db, registered_user_id, offer, steps)
 
-    result = stats(db, registered_user_id, '30d', now=NOW)
+    result = await stats(db, registered_user_id, '30d', now=NOW)
 
     assert result.replied == 1
     assert sum(w.replied for w in result.weekly) == 1
 
 
-def test_empty_history(db: Session, registered_user_id: int) -> None:
-    result = stats(db, registered_user_id, 'all', now=NOW)
+async def test_empty_history(db: AsyncSession, registered_user_id: int) -> None:
+    result = await stats(db, registered_user_id, 'all', now=NOW)
 
     assert [f.reached for f in result.funnel] == [0, 0, 0, 0, 0]
     assert result.outcomes == []
@@ -125,10 +129,12 @@ def test_empty_history(db: Session, registered_user_id: int) -> None:
     assert result.replied == 0
 
 
-def test_stats_endpoint(api: TestClient, access_token: str, offer: JobOffer) -> None:
-    api.post('/applications', json={'job_offer_id': offer.id}, headers=auth_header(access_token))
+async def test_stats_endpoint(api: AsyncClient, access_token: str, offer: JobOffer) -> None:
+    await api.post(
+        '/applications', json={'job_offer_id': offer.id}, headers=auth_header(access_token)
+    )
 
-    response = api.get(
+    response = await api.get(
         '/applications/stats', params={'range': '90d'}, headers=auth_header(access_token)
     )
 
@@ -141,8 +147,8 @@ def test_stats_endpoint(api: TestClient, access_token: str, offer: JobOffer) -> 
     assert body['replied'] == 0
 
 
-def test_stats_with_unknown_range_returns_422(api: TestClient, access_token: str) -> None:
-    response = api.get(
+async def test_stats_with_unknown_range_returns_422(api: AsyncClient, access_token: str) -> None:
+    response = await api.get(
         '/applications/stats', params={'range': '7d'}, headers=auth_header(access_token)
     )
 

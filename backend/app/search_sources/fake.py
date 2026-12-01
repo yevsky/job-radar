@@ -32,7 +32,7 @@ class FakeSearchSource(SearchSource):
         self.fail = fail
         self.queries: list[SearchQuery] = []  # every query received, so tests can check it
 
-    def search(self, query: SearchQuery, limit: int) -> SourcePage:
+    async def search(self, query: SearchQuery, limit: int) -> SourcePage:
         self.queries.append(query)
         if self.fail:
             raise SearchSourceError(f'{self.name} is set to fail')
@@ -42,5 +42,5 @@ class FakeSearchSource(SearchSource):
             has_more=len(self.results) > start + limit,
         )
 
-    def test(self) -> bool:
+    async def test(self) -> bool:
         return not self.fail

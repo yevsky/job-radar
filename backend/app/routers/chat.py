@@ -26,48 +26,50 @@ NOT_FOUND = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Convers
 
 
 @router.get('', response_model=list[ConversationRead])
-def read_conversations(db: DbSession, user: CurrentUser) -> list[ConversationRead]:
+async def read_conversations(db: DbSession, user: CurrentUser) -> list[ConversationRead]:
     """Your conversations with the assistant, the newest first."""
-    rows = chat.list_conversations(db, user.id)
+    rows = await chat.list_conversations(db, user.id)
     return [ConversationRead.model_validate(row) for row in rows]
 
 
 @router.post('', response_model=ConversationRead, status_code=status.HTTP_201_CREATED)
-def start_conversation(db: DbSession, user: CurrentUser) -> ConversationRead:
-    return ConversationRead.model_validate(chat.create_conversation(db, user.id))
+async def start_conversation(db: DbSession, user: CurrentUser) -> ConversationRead:
+    return ConversationRead.model_validate(await chat.create_conversation(db, user.id))
 
 
 @router.get('/{conversation_id}', response_model=ConversationDetail)
-def read_conversation(conversation_id: int, db: DbSession, user: CurrentUser) -> ConversationDetail:
+async def read_conversation(
+    conversation_id: int, db: DbSession, user: CurrentUser
+) -> ConversationDetail:
     """The messages (tool lines included) and every change the assistant asked for."""
     try:
-        conversation = chat.get_conversation(db, user.id, conversation_id)
+        conversation = await chat.get_conversation(db, user.id, conversation_id)
     except ConversationNotFoundError as err:
         raise NOT_FOUND from err
     return ConversationDetail.model_validate(conversation, from_attributes=True)
 
 
 @router.patch('/{conversation_id}', response_model=ConversationRead)
-def rename_conversation(
+async def rename_conversation(
     conversation_id: int, data: ConversationRename, db: DbSession, user: CurrentUser
 ) -> ConversationRead:
     try:
-        conversation = chat.rename_conversation(db, user.id, conversation_id, data.title)
+        conversation = await chat.rename_conversation(db, user.id, conversation_id, data.title)
     except ConversationNotFoundError as err:
         raise NOT_FOUND from err
     return ConversationRead.model_validate(conversation)
 
 
 @router.delete('/{conversation_id}', status_code=status.HTTP_204_NO_CONTENT)
-def remove_conversation(conversation_id: int, db: DbSession, user: CurrentUser) -> None:
+async def remove_conversation(conversation_id: int, db: DbSession, user: CurrentUser) -> None:
     try:
-        chat.delete_conversation(db, user.id, conversation_id)
+        await chat.delete_conversation(db, user.id, conversation_id)
     except ConversationNotFoundError as err:
         raise NOT_FOUND from err
 
 
 @router.post('/{conversation_id}/messages', response_model=ChatReply)
-def post_message(
+async def post_message(
     conversation_id: int,
     data: MessageCreate,
     db: DbSession,
@@ -79,7 +81,7 @@ def post_message(
     """Send a message. The assistant may use tools; changes it asks for come back in
     `pending_actions` and happen only after POST .../actions/{id}/confirm."""
     try:
-        rows, actions = chat.send_message(
+        rows, actions = await chat.send_message(
             db, ai, user, sources, pages, conversation_id, data.content
         )
     except ConversationNotFoundError as err:
@@ -107,7 +109,7 @@ def action_errors(err: Exception) -> HTTPException:
 
 
 @router.post('/{conversation_id}/actions/{action_id}/confirm', response_model=ActionReply)
-def confirm(
+async def confirm(
     conversation_id: int,
     action_id: int,
     db: DbSession,
@@ -118,7 +120,9 @@ def confirm(
 ) -> ActionReply:
     """Do the change. If it can't be done any more, the action becomes `failed`."""
     try:
-        action, row = chat.confirm_action(db, ai, user, sources, pages, conversation_id, action_id)
+        action, row = await chat.confirm_action(
+            db, ai, user, sources, pages, conversation_id, action_id
+        )
     except (ConversationNotFoundError, ActionNotFoundError, ActionClosedError) as err:
         raise action_errors(err) from err
     return ActionReply(
@@ -127,9 +131,11 @@ def confirm(
 
 
 @router.post('/{conversation_id}/actions/{action_id}/cancel', response_model=ActionReply)
-def cancel(conversation_id: int, action_id: int, db: DbSession, user: CurrentUser) -> ActionReply:
+async def cancel(
+    conversation_id: int, action_id: int, db: DbSession, user: CurrentUser
+) -> ActionReply:
     try:
-        action, row = chat.cancel_action(db, user.id, conversation_id, action_id)
+        action, row = await chat.cancel_action(db, user.id, conversation_id, action_id)
     except (ConversationNotFoundError, ActionNotFoundError, ActionClosedError) as err:
         raise action_errors(err) from err
     return ActionReply(

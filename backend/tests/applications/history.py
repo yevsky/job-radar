@@ -2,14 +2,14 @@
 
 from datetime import datetime
 
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Application, ApplicationStatusChange, JobOffer
 from app.models.enums import ApplicationStatus as S
 
 
-def track(
-    db: Session,
+async def track(
+    db: AsyncSession,
     user_id: int,
     offer: JobOffer,
     steps: list[tuple[S, datetime]],
@@ -28,5 +28,5 @@ def track(
         status_changes=[ApplicationStatusChange(status=s, changed_at=at) for s, at in steps],
     )
     db.add(application)
-    db.flush()
+    await db.flush()
     return application

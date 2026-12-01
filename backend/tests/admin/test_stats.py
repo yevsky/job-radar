@@ -4,8 +4,9 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from fastapi import status
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from httpx import AsyncClient
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Application, Conversation, SearchRun, User
 from app.models.enums import ApplicationStatus
@@ -15,25 +16,25 @@ from tests.helpers import auth_header, make_offer
 URL = '/admin/stats'
 
 
-def stats(api: TestClient, token: str) -> dict[str, Any]:
-    response = api.get(URL, headers=auth_header(token))
+async def stats(api: AsyncClient, token: str) -> dict[str, Any]:
+    response = await api.get(URL, headers=auth_header(token))
     assert response.status_code == status.HTTP_200_OK, response.text
     body: dict[str, Any] = response.json()
     return body
 
 
-def test_counts_users_and_admins(
-    api: TestClient, admin_token: str, registered_user_id: int
+async def test_counts_users_and_admins(
+    api: AsyncClient, admin_token: str, registered_user_id: int
 ) -> None:
     del registered_user_id
 
-    body = stats(api, admin_token)
+    body = await stats(api, admin_token)
 
     assert (body['users'], body['admins'], body['new_users_last_7_days']) == (2, 1, 2)
 
 
-def test_counts_shown_hidden_and_private_offers(
-    api: TestClient, admin_token: str, db: Session, registered_user_id: int
+async def test_counts_shown_hidden_and_private_offers(
+    api: AsyncClient, admin_token: str, db: AsyncSession, registered_user_id: int
 ) -> None:
     db.add_all(
         [
@@ -43,19 +44,19 @@ def test_counts_shown_hidden_and_private_offers(
             make_offer('https://e.com/4', owner_id=registered_user_id),
         ]
     )
-    db.flush()
+    await db.flush()
 
-    body = stats(api, admin_token)
+    body = await stats(api, admin_token)
 
     assert (body['public_offers'], body['hidden_offers'], body['private_offers']) == (2, 1, 1)
 
 
-def test_counts_applications_by_status_with_zeros(
-    api: TestClient, admin_token: str, db: Session, registered_user_id: int
+async def test_counts_applications_by_status_with_zeros(
+    api: AsyncClient, admin_token: str, db: AsyncSession, registered_user_id: int
 ) -> None:
     first, second = make_offer('https://e.com/1'), make_offer('https://e.com/2')
     db.add_all([first, second])
-    db.flush()
+    await db.flush()
     db.add_all(
         [
             Application(
@@ -67,9 +68,9 @@ def test_counts_applications_by_status_with_zeros(
             Conversation(user_id=registered_user_id),
         ]
     )
-    db.flush()
+    await db.flush()
 
-    body = stats(api, admin_token)
+    body = await stats(api, admin_token)
 
     assert body['applications'] == 2
     assert body['applications_by_status']['saved'] == 1
@@ -79,8 +80,8 @@ def test_counts_applications_by_status_with_zeros(
     assert body['analyses'] == 0
 
 
-def test_searches_per_day_cover_14_days_including_empty_ones(
-    db: Session, registered_user_id: int
+async def test_searches_per_day_cover_14_days_including_empty_ones(
+    db: AsyncSession, registered_user_id: int
 ) -> None:
     now = datetime(2026, 11, 23, 12, tzinfo=UTC)
     db.add_all(
@@ -95,9 +96,9 @@ def test_searches_per_day_cover_14_days_including_empty_ones(
             ),
         ]
     )
-    db.flush()
+    await db.flush()
 
-    result = get_admin_stats(db, now)
+    result = await get_admin_stats(db, now)
 
     days = result.searches_by_day
     assert len(days) == 14
@@ -108,8 +109,8 @@ def test_searches_per_day_cover_14_days_including_empty_ones(
     assert result.searches_last_7_days == 3
 
 
-def test_signups_are_grouped_by_week_starting_on_monday(db: Session) -> None:
-    db.query(User).delete()
+async def test_signups_are_grouped_by_week_starting_on_monday(db: AsyncSession) -> None:
+    await db.execute(delete(User))
     now = datetime(2026, 11, 26, 12, tzinfo=UTC)  # a Thursday
     for created in [
         now,
@@ -125,9 +126,9 @@ def test_signups_are_grouped_by_week_starting_on_monday(db: Session) -> None:
                 created_at=created,
             )
         )
-    db.flush()
+    await db.flush()
 
-    weeks = get_admin_stats(db, now).signups_by_week
+    weeks = (await get_admin_stats(db, now)).signups_by_week
 
     assert len(weeks) == 8
     assert weeks[-1].day == date(2026, 11, 23)  # this Monday

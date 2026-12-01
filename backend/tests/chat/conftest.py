@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 from fastapi import status
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.base import ToolCall, ToolTurn
 from app.ai.fake import FakeAIProvider
@@ -49,30 +49,32 @@ def headers(access_token: str) -> dict[str, str]:
 
 
 @pytest.fixture
-def chat_id(api: TestClient, headers: dict[str, str]) -> int:
-    response = api.post('/chat', headers=headers)
+async def chat_id(api: AsyncClient, headers: dict[str, str]) -> int:
+    response = await api.post('/chat', headers=headers)
     assert response.status_code == status.HTTP_201_CREATED, response.text
     return int(response.json()['id'])
 
 
-def send(api: TestClient, headers: dict[str, str], chat_id: int, text: str) -> dict[str, Any]:
-    response = api.post(f'/chat/{chat_id}/messages', json={'content': text}, headers=headers)
+async def send(
+    api: AsyncClient, headers: dict[str, str], chat_id: int, text: str
+) -> dict[str, Any]:
+    response = await api.post(f'/chat/{chat_id}/messages', json={'content': text}, headers=headers)
     assert response.status_code == status.HTTP_200_OK, response.text
     body: dict[str, Any] = response.json()
     return body
 
 
 @pytest.fixture
-def offer(db: Session) -> JobOffer:
+async def offer(db: AsyncSession) -> JobOffer:
     offer = make_offer('https://example.com/jobs/1', title='Python Developer')
     db.add(offer)
-    db.flush()
+    await db.flush()
     return offer
 
 
 @pytest.fixture
-def other_headers(api: TestClient) -> dict[str, str]:
-    _, token = register_and_login(api, 'other@example.com')
+async def other_headers(api: AsyncClient) -> dict[str, str]:
+    _, token = await register_and_login(api, 'other@example.com')
     return auth_header(token)
 
 
@@ -90,7 +92,7 @@ FOUND = [
 
 
 @pytest.fixture
-def source(api: TestClient) -> FakeSearchSource:
+def source(api: AsyncClient) -> FakeSearchSource:
     """Searches find FOUND (three offers)."""
     del api  # its teardown clears the override
     fake = FakeSearchSource(results=FOUND)

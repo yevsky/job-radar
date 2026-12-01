@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 from fastapi import status
-from fastapi.testclient import TestClient
+from httpx import AsyncClient
 
 from app.services.job_offer_import import ImportFileError, parse_csv_rows, parse_rows
 from tests.helpers import auth_header
@@ -18,35 +18,39 @@ CSV = (
 )
 
 
-def upload_csv(api: TestClient, token: str, content: str, filename: str = 'offers.csv') -> Any:
+async def upload_csv(
+    api: AsyncClient, token: str, content: str, filename: str = 'offers.csv'
+) -> Any:
     files = {'file': (filename, content.encode(), 'text/csv')}
-    return api.post(IMPORT_URL, files=files, headers=auth_header(token))
+    return await api.post(IMPORT_URL, files=files, headers=auth_header(token))
 
 
-def test_admin_imports_a_csv_file(api: TestClient, admin_token: str) -> None:
-    response = upload_csv(api, admin_token, CSV)
+async def test_admin_imports_a_csv_file(api: AsyncClient, admin_token: str) -> None:
+    response = await upload_csv(api, admin_token, CSV)
 
     assert response.status_code == status.HTTP_200_OK
     assert response.json() == {'created': 2, 'updated': 0, 'skipped': 0, 'errors': []}
-    items = api.get('/admin/job-offers', headers=auth_header(admin_token)).json()['items']
+    items = (await api.get('/admin/job-offers', headers=auth_header(admin_token))).json()['items']
     by_title = {item['title']: item for item in items}
     assert by_title['Backend Developer']['technologies'] == ['FastAPI', 'Python']
     assert by_title['Backend Developer']['experience_level'] == 'junior'
     assert by_title['Data Engineer']['location'] is None
 
 
-def test_csv_rows_with_errors_are_reported_by_line(api: TestClient, admin_token: str) -> None:
+async def test_csv_rows_with_errors_are_reported_by_line(
+    api: AsyncClient, admin_token: str
+) -> None:
     content = CSV + 'No company,,https://example.com/jobs/3\n'
 
-    body = upload_csv(api, admin_token, content).json()
+    body = (await upload_csv(api, admin_token, content)).json()
 
     assert body['created'] == 2
     assert [error['row'] for error in body['errors']] == [3]
     assert 'company_name' in body['errors'][0]['message']
 
 
-def test_csv_without_required_columns_returns_400(api: TestClient, admin_token: str) -> None:
-    response = upload_csv(api, admin_token, 'title,url\nDev,https://example.com/1\n')
+async def test_csv_without_required_columns_returns_400(api: AsyncClient, admin_token: str) -> None:
+    response = await upload_csv(api, admin_token, 'title,url\nDev,https://example.com/1\n')
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert 'company_name' in response.json()['detail']

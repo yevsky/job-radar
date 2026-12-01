@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.validation import format_errors
 from app.models import JobOffer
@@ -55,21 +55,31 @@ def normalize_url(url: str) -> str:
     return urlunsplit((parts.scheme.lower(), host, path, urlencode(query), ''))
 
 
-def fill_offer(db: Session, offer: JobOffer, data: JobOfferImport, now: datetime) -> None:
-    """Copy the imported fields onto an offer (new or existing) and mark it as seen now."""
+async def fill_offer(
+    db: AsyncSession, offer: JobOffer, data: JobOfferImport, now: datetime
+) -> None:
+    """Copy the imported fields onto an offer (new or existing) and mark it as seen now.
+
+    A new offer is added to the session only after this. get_or_create_technologies
+    flushes, and a new offer flushed before its technologies are set would need its (empty)
+    technologies list loaded from the database first, which async SQLAlchemy can't do
+    in the middle of an assignment.
+    """
     offer.title = data.title
     offer.company_name = data.company_name
     offer.location = data.location
     offer.employment_type = data.employment_type
     offer.experience_level = data.experience_level
     offer.deadline = data.deadline
-    offer.technologies = get_or_create_technologies(db, data.technologies)
+    offer.technologies = await get_or_create_technologies(db, data.technologies)
     offer.description = data.description
     offer.is_active = True
     offer.last_seen_at = now
 
 
-def import_offers(db: Session, rows: list[dict[str, Any]], source: SourceKind) -> ImportReport:
+async def import_offers(
+    db: AsyncSession, rows: list[dict[str, Any]], source: SourceKind
+) -> ImportReport:
     """Save a batch of offers, or update the ones whose normalized URL already exists.
 
     Each row is validated on its own: an invalid row is reported in errors with its
@@ -93,22 +103,24 @@ def import_offers(db: Session, rows: list[dict[str, Any]], source: SourceKind) -
             continue
         seen_urls.add(url)
 
-        offer = db.scalar(select(JobOffer).where(JobOffer.url == url, JobOffer.owner_id.is_(None)))
+        offer = await db.scalar(
+            select(JobOffer).where(JobOffer.url == url, JobOffer.owner_id.is_(None))
+        )
         if offer is None:
             offer = JobOffer(url=url, source=source)
-            db.add(offer)
             report.created += 1
         else:
             report.updated += 1
 
-        fill_offer(db, offer, data, datetime.now(UTC))
+        await fill_offer(db, offer, data, datetime.now(UTC))
+        db.add(offer)  # after fill_offer: see there
 
-    db.commit()
+    await db.commit()
     return report
 
 
-def add_private_offer(
-    db: Session,
+async def add_private_offer(
+    db: AsyncSession,
     data: JobOfferImport,
     user_id: int,
     source: SourceKind = SourceKind.MANUAL,
@@ -120,7 +132,7 @@ def add_private_offer(
     that offer is returned unchanged instead of making a copy.
     """
     url = normalize_url(str(data.url))
-    existing = db.scalar(
+    existing = await db.scalar(
         select(JobOffer)
         .where(JobOffer.url == url, visible_to(user_id))
         .order_by(JobOffer.owner_id.nulls_first())
@@ -130,9 +142,9 @@ def add_private_offer(
         return existing, False
 
     offer = JobOffer(url=url, source=source, found_via=found_via, owner_id=user_id)
-    db.add(offer)
-    fill_offer(db, offer, data, datetime.now(UTC))
-    db.commit()
+    await fill_offer(db, offer, data, datetime.now(UTC))
+    db.add(offer)  # after fill_offer: see there
+    await db.commit()
     return offer, True
 
 

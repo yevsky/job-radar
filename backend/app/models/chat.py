@@ -40,10 +40,10 @@ class Conversation(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
     messages: Mapped[list['ConversationMessage']] = relationship(
-        cascade='all, delete-orphan', order_by='ConversationMessage.id'
+        lazy='selectin', cascade='all, delete-orphan', order_by='ConversationMessage.id'
     )
     actions: Mapped[list['ChatAction']] = relationship(
-        cascade='all, delete-orphan', order_by='ChatAction.id'
+        lazy='selectin', cascade='all, delete-orphan', order_by='ChatAction.id'
     )
 
 

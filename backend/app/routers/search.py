@@ -44,23 +44,23 @@ def read_search_defaults(user: CurrentUser) -> SearchQuery:
 
 
 @router.get('/usage', response_model=SearchUsage)
-def read_search_usage(user: CurrentUser, db: DbSession) -> SearchUsage:
+async def read_search_usage(user: CurrentUser, db: DbSession) -> SearchUsage:
     """Your daily search limit and how many searches you have left today."""
-    return get_usage(db, user)
+    return await get_usage(db, user)
 
 
 @router.get('/sources', response_model=SearchSourcesRead)
-def read_search_sources(
+async def read_search_sources(
     user: CurrentUser, db: DbSession, sources: EnabledSearchSources, every: SearchSources
 ) -> SearchSourcesRead:
     """The sources you can search with, which of them you chose, and which an admin
     switched off for everyone (`turned_off`)."""
-    off = switched_off(db)
+    off = await switched_off(db)
     return get_source_choice(user, sources, [s.name for s in every if s.name in off])
 
 
 @router.put('/sources', response_model=SearchSourcesRead)
-def update_search_sources(
+async def update_search_sources(
     data: SearchSourcesUpdate,
     user: CurrentUser,
     db: DbSession,
@@ -69,17 +69,17 @@ def update_search_sources(
 ) -> SearchSourcesRead:
     """Choose which sources your searches ask; null asks all of them again."""
     try:
-        set_source_choice(db, user, data.sources, sources)
+        await set_source_choice(db, user, data.sources, sources)
     except UnknownSourceError as err:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f'Unknown search source: {", ".join(err.names)}',
         ) from err
-    return read_search_sources(user, db, sources, every)
+    return await read_search_sources(user, db, sources, every)
 
 
 @router.post('', response_model=SearchResponse)
-def search_jobs(
+async def search_jobs(
     query: SearchQuery, user: CurrentUser, db: DbSession, sources: EnabledSearchSources
 ) -> SearchResponse:
     """Search your chosen sources (all, by default) with the form. Results are not saved.
@@ -87,7 +87,7 @@ def search_jobs(
     `page` asks for the next results of the same form; only page 1 counts toward the limit.
     """
     try:
-        return run_search(db, user, query, sources, settings.search_results_per_source)
+        return await run_search(db, user, query, sources, settings.search_results_per_source)
     except EmptyQueryError as err:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -106,7 +106,7 @@ def search_jobs(
 
 
 @router.post('/results', response_model=SavedSearchResult, status_code=status.HTTP_201_CREATED)
-def save_search_result(
+async def save_search_result(
     data: SearchResult,
     db: DbSession,
     user: CurrentUser,
@@ -119,19 +119,19 @@ def save_search_result(
     A new offer's empty fields (location, level, technologies, ...) are filled by the AI
     from the full posting page. If that fails, the offer is still saved, with enriched false.
     """
-    offer, created = add_private_offer(
+    offer, created = await add_private_offer(
         db, data, user.id, source=SourceKind.SEARCH, found_via=data.found_via
     )
     enriched = False
     if not created:
         response.status_code = status.HTTP_200_OK
     elif settings.ai_enrich_saved_results:
-        enriched = enrich_saved_offer(db, offer, ai, pages)
+        enriched = await enrich_saved_offer(db, offer, ai, pages)
     return SavedSearchResult(**to_read(offer).model_dump(), enriched=enriched)
 
 
 @router.post('/analysis', response_model=AnalysisResult)
-def analyse_search_result_route(
+async def analyse_search_result_route(
     data: SearchAnalysisRequest, db: DbSession, user: CurrentUser, ai: AI
 ) -> AnalysisResult:
     """Match a search result against your profile (and a CV of yours, if given).
@@ -140,7 +140,7 @@ def analyse_search_result_route(
     POST /job-offers/{id}/analysis to keep an analysis.
     """
     try:
-        return analyse_search_result(db, ai, user, data.result, data.resume_id)
+        return await analyse_search_result(db, ai, user, data.result, data.resume_id)
     except ResumeNotFoundError as err:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='CV not found') from err
     except EmptyProfileError as err:

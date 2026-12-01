@@ -5,6 +5,7 @@ Run from backend/:
 It uses the API key from .env and costs one request of that source.
 """
 
+import asyncio
 import sys
 
 from app.core.levels import fits_level
@@ -15,7 +16,7 @@ from app.search_sources.registry import SOURCE_FACTORIES
 from app.search_sources.tavily import CLOSED_PHRASES, TavilySource, read_row
 
 
-def main(args: list[str]) -> None:
+async def main(args: list[str]) -> None:
     if len(args) < 2:
         print(__doc__)
         return
@@ -27,7 +28,7 @@ def main(args: list[str]) -> None:
     if isinstance(source, TavilySource):
         body = source.build_body(query)
         print(f'Body: {body}')
-        rows = source.send(body)
+        rows = await source.send(body)
         print(f'Tavily sent {len(rows)} rows:')
         offers = []
         for row in rows:
@@ -42,7 +43,7 @@ def main(args: list[str]) -> None:
                 offers.append(offer)
         page = SourcePage(offers=offers, skipped=len(rows) - len(offers))
     else:
-        page = source.search(query, 10)
+        page = await source.search(query, 10)
 
     wanted = query.wanted_level()
     print(f'\n{len(page.offers)} offers after mapping ({page.skipped} skipped by the source):')
@@ -58,4 +59,4 @@ def main(args: list[str]) -> None:
 
 
 if __name__ == '__main__':
-    main(sys.argv[1:])
+    asyncio.run(main(sys.argv[1:]))

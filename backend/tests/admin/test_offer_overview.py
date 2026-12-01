@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 from fastapi import status
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Application
 from app.models.enums import ApplicationStatus, SourceKind
@@ -17,7 +17,7 @@ NOW = datetime.now(UTC)
 
 
 @pytest.fixture
-def offers(db: Session, registered_user_id: int) -> None:
+async def offers(db: AsyncSession, registered_user_id: int) -> None:
     """Three public offers (one hidden, one from a search) and one private offer."""
     db.add_all(
         [
@@ -32,11 +32,11 @@ def offers(db: Session, registered_user_id: int) -> None:
             make_offer('https://e.com/private', owner_id=registered_user_id),
         ]
     )
-    db.flush()
+    await db.flush()
 
 
-def get(api: TestClient, token: str, **params: Any) -> dict[str, Any]:
-    response = api.get(URL, params=params, headers=auth_header(token))
+async def get(api: AsyncClient, token: str, **params: Any) -> dict[str, Any]:
+    response = await api.get(URL, params=params, headers=auth_header(token))
     assert response.status_code == status.HTTP_200_OK, response.text
     body: dict[str, Any] = response.json()
     return body
@@ -47,10 +47,10 @@ def urls(body: dict[str, Any]) -> list[str]:
 
 
 @pytest.mark.usefixtures('offers')
-def test_lists_public_offers_newest_first_with_hidden_ones(
-    api: TestClient, admin_token: str
+async def test_lists_public_offers_newest_first_with_hidden_ones(
+    api: AsyncClient, admin_token: str
 ) -> None:
-    body = get(api, admin_token)
+    body = await get(api, admin_token)
 
     assert urls(body) == ['https://e.com/3', 'https://e.com/2', 'https://e.com/1']
     assert body['total'] == 3
@@ -58,8 +58,8 @@ def test_lists_public_offers_newest_first_with_hidden_ones(
 
 
 @pytest.mark.usefixtures('offers')
-def test_never_lists_private_offers(api: TestClient, admin_token: str) -> None:
-    assert 'https://e.com/private' not in urls(get(api, admin_token))
+async def test_never_lists_private_offers(api: AsyncClient, admin_token: str) -> None:
+    assert 'https://e.com/private' not in urls(await get(api, admin_token))
 
 
 @pytest.mark.usefixtures('offers')
@@ -73,23 +73,23 @@ def test_never_lists_private_offers(api: TestClient, admin_token: str) -> None:
         ({'limit': 1, 'offset': 1}, ['https://e.com/2']),
     ],
 )
-def test_filters_and_pages(
-    api: TestClient, admin_token: str, params: dict[str, Any], expected: list[str]
+async def test_filters_and_pages(
+    api: AsyncClient, admin_token: str, params: dict[str, Any], expected: list[str]
 ) -> None:
-    assert urls(get(api, admin_token, **params)) == expected
+    assert urls(await get(api, admin_token, **params)) == expected
 
 
-def test_counts_the_users_who_track_an_offer(
-    api: TestClient, admin_token: str, db: Session, registered_user_id: int
+async def test_counts_the_users_who_track_an_offer(
+    api: AsyncClient, admin_token: str, db: AsyncSession, registered_user_id: int
 ) -> None:
     offer = make_offer('https://e.com/1')
     db.add(offer)
-    db.flush()
+    await db.flush()
     db.add(
         Application(
             user_id=registered_user_id, job_offer_id=offer.id, status=ApplicationStatus.APPLIED
         )
     )
-    db.flush()
+    await db.flush()
 
-    assert get(api, admin_token)['items'][0]['saved_by'] == 1
+    assert (await get(api, admin_token))['items'][0]['saved_by'] == 1

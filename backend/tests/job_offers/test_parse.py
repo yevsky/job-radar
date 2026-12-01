@@ -3,9 +3,9 @@ from typing import Any
 
 import pytest
 from fastapi import status
-from fastapi.testclient import TestClient
+from httpx import AsyncClient
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.fake import FakeAIProvider
 from app.models import JobOffer
@@ -34,20 +34,20 @@ def fake(*answers: dict[str, Any] | str) -> FakeAIProvider:
     )
 
 
-def parse(api: TestClient, token: str, **body: Any) -> Any:
-    return api.post(URL, json={'text': POSTING, **body}, headers=auth_header(token))
+async def parse(api: AsyncClient, token: str, **body: Any) -> Any:
+    return await api.post(URL, json={'text': POSTING, **body}, headers=auth_header(token))
 
 
-def count_offers(db: Session) -> int:
-    return db.scalar(select(func.count()).select_from(JobOffer)) or 0
+async def count_offers(db: AsyncSession) -> int:
+    return await db.scalar(select(func.count()).select_from(JobOffer)) or 0
 
 
-def test_posting_is_parsed_into_a_draft_and_nothing_is_saved(
-    api: TestClient, access_token: str, use_provider: UseProvider, db: Session
+async def test_posting_is_parsed_into_a_draft_and_nothing_is_saved(
+    api: AsyncClient, access_token: str, use_provider: UseProvider, db: AsyncSession
 ) -> None:
     use_provider(fake(ANSWER))
 
-    response = parse(api, access_token, url='https://justjoin.it/job-offer/codesky-python')
+    response = await parse(api, access_token, url='https://justjoin.it/job-offer/codesky-python')
 
     assert response.status_code == status.HTTP_200_OK
     assert response.json() == {
@@ -56,34 +56,36 @@ def test_posting_is_parsed_into_a_draft_and_nothing_is_saved(
         'description': POSTING,
         'parsed_with': 'fake/fake',
     }
-    assert count_offers(db) == 0
+    assert await count_offers(db) == 0
 
 
-def test_link_is_optional(api: TestClient, access_token: str, use_provider: UseProvider) -> None:
+async def test_link_is_optional(
+    api: AsyncClient, access_token: str, use_provider: UseProvider
+) -> None:
     use_provider(fake(ANSWER))
 
-    assert parse(api, access_token).json()['url'] is None
+    assert (await parse(api, access_token)).json()['url'] is None
 
 
-def test_a_link_in_the_posting_fills_the_url(
-    api: TestClient, access_token: str, use_provider: UseProvider
+async def test_a_link_in_the_posting_fills_the_url(
+    api: AsyncClient, access_token: str, use_provider: UseProvider
 ) -> None:
     use_provider(fake(ANSWER))
     text = f'{POSTING}\nApply here: https://codesky.pl/careers/junior-python.'
 
-    response = parse(api, access_token, text=text)
+    response = await parse(api, access_token, text=text)
 
     body = response.json()
     assert body['url'] == 'https://codesky.pl/careers/junior-python'
     assert body['description'] == text
 
 
-def test_the_given_link_wins_over_one_in_the_posting(
-    api: TestClient, access_token: str, use_provider: UseProvider
+async def test_the_given_link_wins_over_one_in_the_posting(
+    api: AsyncClient, access_token: str, use_provider: UseProvider
 ) -> None:
     use_provider(fake(ANSWER))
 
-    response = parse(
+    response = await parse(
         api,
         access_token,
         text=f'{POSTING} More: https://codesky.pl/about',
@@ -93,20 +95,20 @@ def test_the_given_link_wins_over_one_in_the_posting(
     assert response.json()['url'] == 'https://justjoin.it/job-offer/codesky-python'
 
 
-def test_the_model_gets_the_posting_inside_the_untrusted_block(
-    api: TestClient, access_token: str, use_provider: UseProvider
+async def test_the_model_gets_the_posting_inside_the_untrusted_block(
+    api: AsyncClient, access_token: str, use_provider: UseProvider
 ) -> None:
     provider = fake(ANSWER)
     use_provider(provider)
 
-    parse(api, access_token)
+    await parse(api, access_token)
 
     [messages] = provider.calls
     assert messages[1].content == f'<job_posting>\n{POSTING}\n</job_posting>'
 
 
-def test_unknown_values_from_the_model_become_null(
-    api: TestClient, access_token: str, use_provider: UseProvider
+async def test_unknown_values_from_the_model_become_null(
+    api: AsyncClient, access_token: str, use_provider: UseProvider
 ) -> None:
     use_provider(
         fake(
@@ -119,7 +121,7 @@ def test_unknown_values_from_the_model_become_null(
         )
     )
 
-    response = parse(api, access_token)
+    response = await parse(api, access_token)
 
     assert response.status_code == status.HTTP_200_OK
     body = response.json()
@@ -127,35 +129,35 @@ def test_unknown_values_from_the_model_become_null(
     assert body['title'] == 'Junior Python Developer'
 
 
-def test_a_bad_first_answer_is_retried(
-    api: TestClient, access_token: str, use_provider: UseProvider
+async def test_a_bad_first_answer_is_retried(
+    api: AsyncClient, access_token: str, use_provider: UseProvider
 ) -> None:
     provider = fake({'company_name': 'Codesky'}, ANSWER)  # first one has no title
     use_provider(provider)
 
-    response = parse(api, access_token)
+    response = await parse(api, access_token)
 
     assert response.status_code == status.HTTP_200_OK
     assert len(provider.calls) == 2
 
 
-def test_two_bad_answers_return_502(
-    api: TestClient, access_token: str, use_provider: UseProvider
+async def test_two_bad_answers_return_502(
+    api: AsyncClient, access_token: str, use_provider: UseProvider
 ) -> None:
     use_provider(fake('Sorry, I cannot help with that.'))
 
-    response = parse(api, access_token)
+    response = await parse(api, access_token)
 
     assert response.status_code == status.HTTP_502_BAD_GATEWAY
     assert "didn't answer" in response.json()['detail']
 
 
-def test_provider_down_returns_502(
-    api: TestClient, access_token: str, use_provider: UseProvider
+async def test_provider_down_returns_502(
+    api: AsyncClient, access_token: str, use_provider: UseProvider
 ) -> None:
     use_provider(FakeAIProvider(fail=True))
 
-    response = parse(api, access_token)
+    response = await parse(api, access_token)
 
     assert response.status_code == status.HTTP_502_BAD_GATEWAY
 
@@ -172,26 +174,28 @@ def test_provider_down_returns_502(
     ],
     ids=['empty', 'spaces', 'short', 'long', 'bad-url', 'missing'],
 )
-def test_bad_request_returns_422_and_calls_no_ai(
-    api: TestClient, access_token: str, use_provider: UseProvider, body: dict[str, Any]
+async def test_bad_request_returns_422_and_calls_no_ai(
+    api: AsyncClient, access_token: str, use_provider: UseProvider, body: dict[str, Any]
 ) -> None:
     provider = fake(ANSWER)
     use_provider(provider)
 
-    response = api.post(URL, json=body, headers=auth_header(access_token))
+    response = await api.post(URL, json=body, headers=auth_header(access_token))
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     assert provider.calls == []
 
 
-def test_draft_can_be_saved_as_it_is_once_the_company_is_known(
-    api: TestClient, access_token: str, use_provider: UseProvider
+async def test_draft_can_be_saved_as_it_is_once_the_company_is_known(
+    api: AsyncClient, access_token: str, use_provider: UseProvider
 ) -> None:
     use_provider(fake(ANSWER))
-    draft = parse(api, access_token, url='https://justjoin.it/job-offer/codesky-python').json()
+    draft = (
+        await parse(api, access_token, url='https://justjoin.it/job-offer/codesky-python')
+    ).json()
 
     fields = {key: value for key, value in draft.items() if key != 'parsed_with'}
-    response = api.post('/job-offers', json=fields, headers=auth_header(access_token))
+    response = await api.post('/job-offers', json=fields, headers=auth_header(access_token))
 
     assert response.status_code == status.HTTP_201_CREATED
     saved = response.json()

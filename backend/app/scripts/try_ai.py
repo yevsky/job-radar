@@ -3,6 +3,7 @@
 Run from backend/:  uv run python -m app.scripts.try_ai
 """
 
+import asyncio
 import time
 
 from app.ai.base import AIProviderError
@@ -19,14 +20,14 @@ Nice to have: React, AWS. Apply by 15 December 2026.
 """
 
 
-def main() -> None:
+async def main() -> None:
     provider = ai_provider
     print(f'Provider: {provider.name}, model: {provider.model}, address: {provider.base_url}')
-    print(f'Answers: {provider.test()}')
+    print(f'Answers: {await provider.test()}')
 
     started = time.perf_counter()
     try:
-        offer = generate(provider, offer_parse_messages(SAMPLE_POSTING), ParsedOffer)
+        offer = await generate(provider, offer_parse_messages(SAMPLE_POSTING), ParsedOffer)
     except (AIProviderError, AIOutputError) as err:
         print(f'Failed: {err}')
         return
@@ -35,4 +36,4 @@ def main() -> None:
 
 
 if __name__ == '__main__':
-    main()
+    asyncio.run(main())

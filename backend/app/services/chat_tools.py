@@ -8,7 +8,7 @@ service stores that as a pending action, and they run after the user confirms it
 """
 
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Any
@@ -16,7 +16,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, Field, HttpUrl, UrlConstraints, ValidationError
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.base import AIProvider, AIProviderError, ToolSpec
 from app.ai.prompts import MAX_POSTING_CHARS, untrusted
@@ -63,7 +63,7 @@ class ToolError(Exception):
 class ToolContext:
     """Everything a tool may use: the database, the logged-in user, and the outside services."""
 
-    db: Session
+    db: AsyncSession
     user: User
     provider: AIProvider
     sources: list[SearchSource]
@@ -88,13 +88,13 @@ class Tool[A: BaseModel]:
     name: str
     description: str
     args: type[A]
-    run: Callable[[ToolContext, A], ToolOutput]
+    run: Callable[[ToolContext, A], Awaitable[ToolOutput]]
     writes: bool = False
     # write tools only: one sentence for the confirm card; raises ToolError if it can't be done
-    describe: Callable[[ToolContext, A], str] | None = None
+    describe: Callable[[ToolContext, A], Awaitable[str]] | None = None
     # write tools only, optional: fills in the arguments before they are stored with the
     # pending action (add_offer_from_text reads the posting once, here, not again on confirm)
-    prepare: Callable[[ToolContext, A], A] | None = None
+    prepare: Callable[[ToolContext, A], Awaitable[A]] | None = None
 
     def parse(self, arguments: dict[str, Any]) -> A:
         """The model's arguments as the tool's args model, or ToolError saying what's wrong."""
@@ -211,13 +211,13 @@ class PastedOfferArgs(BaseModel):
 # ---- read tools ----------------------------------------------------------------------------
 
 
-def get_profile(ctx: ToolContext, _args: NoArgs) -> ToolOutput:
+async def get_profile(ctx: ToolContext, _args: NoArgs) -> ToolOutput:
     # the profile holds only job-related fields, so all of it can go to the AI provider
     data = to_profile_read(ctx.user).model_dump(mode='json')
     return ToolOutput(as_json(data), 'Read your profile')
 
 
-def get_resumes(ctx: ToolContext, _args: NoArgs) -> ToolOutput:
+async def get_resumes(ctx: ToolContext, _args: NoArgs) -> ToolOutput:
     rows = [
         {
             'id': resume.id,
@@ -226,13 +226,13 @@ def get_resumes(ctx: ToolContext, _args: NoArgs) -> ToolOutput:
             'uploaded': resume.created_at.date(),
             'extracted': resume.extracted,  # skills, level, ... read by the AI at upload
         }
-        for resume in list_resumes(ctx.db, ctx.user.id)
+        for resume in await list_resumes(ctx.db, ctx.user.id)
     ]
     return ToolOutput(as_json(rows), f'Read your CVs: {len(rows)}')
 
 
-def get_applications(ctx: ToolContext, args: ApplicationsArgs) -> ToolOutput:
-    found = applications.list_applications(ctx.db, ctx.user.id)
+async def get_applications(ctx: ToolContext, args: ApplicationsArgs) -> ToolOutput:
+    found = await applications.list_applications(ctx.db, ctx.user.id)
     if args.status is not None:
         found = [a for a in found if a.status == args.status]
     rows = [
@@ -251,41 +251,41 @@ def get_applications(ctx: ToolContext, args: ApplicationsArgs) -> ToolOutput:
     return ToolOutput(as_json(result), f'Read your applications: {len(found)}')
 
 
-def get_stats(ctx: ToolContext, args: StatsArgs) -> ToolOutput:
-    stats = applications.stats(ctx.db, ctx.user.id, args.range)
+async def get_stats(ctx: ToolContext, args: StatsArgs) -> ToolOutput:
+    stats = await applications.stats(ctx.db, ctx.user.id, args.range)
     data = stats.model_dump(mode='json', exclude={'weekly'})
     return ToolOutput(as_json(data), 'Read your application stats')
 
 
-def get_calendar(ctx: ToolContext, args: CalendarArgs) -> ToolOutput:
+async def get_calendar(ctx: ToolContext, args: CalendarArgs) -> ToolOutput:
     start = args.start or datetime.now(UTC).date()
     end = args.end or start + timedelta(days=14)
     if end < start:
         raise ToolError('end is before start')
     if (end - start).days > MAX_CALENDAR_DAYS:
         raise ToolError(f'Ask for at most {MAX_CALENDAR_DAYS} days at once')
-    events = applications.calendar(ctx.db, ctx.user.id, start, end)
+    events = await applications.calendar(ctx.db, ctx.user.id, start, end)
     rows = [event.model_dump(mode='json') for event in events[: MAX_ROWS * 2]]
     result = {'start': start, 'end': end, 'events': rows}
     return ToolOutput(as_json(result), f'Read your calendar: {len(events)} events')
 
 
-def get_offers(ctx: ToolContext, args: OffersArgs) -> ToolOutput:
+async def get_offers(ctx: ToolContext, args: OffersArgs) -> ToolOutput:
     filters = JobOfferFilters(location=args.location, technologies=args.technologies)
-    page = job_offers.list_job_offers(ctx.db, ctx.user.id, MAX_ROWS, 0, filters)
+    page = await job_offers.list_job_offers(ctx.db, ctx.user.id, MAX_ROWS, 0, filters)
     rows = [item.model_dump(mode='json', exclude={'deadline'}) for item in page.items]
     result = {'total': page.total, 'offers': rows}
     return ToolOutput(as_json(result), f'Read job offers: {page.total}')
 
 
-def get_offer(ctx: ToolContext, args: TargetArgs) -> ToolOutput:
+async def get_offer(ctx: ToolContext, args: TargetArgs) -> ToolOutput:
     one_target(args)
     if args.search_result is not None:
         found = search_result(ctx, args.search_result)
         data = found.model_dump(mode='json', exclude={'description'})
         title, description = found.title, found.description or ''
     else:
-        offer = job_offers.get_job_offer(ctx.db, args.offer_id or 0, ctx.user.id)
+        offer = await job_offers.get_job_offer(ctx.db, args.offer_id or 0, ctx.user.id)
         if offer is None:
             raise ToolError(f'No job offer with id {args.offer_id}')
         exclude = {'description', 'is_private', 'last_seen_at'}
@@ -298,12 +298,12 @@ def get_offer(ctx: ToolContext, args: TargetArgs) -> ToolOutput:
     return ToolOutput(content, f'Read offer: {title}')
 
 
-def search_jobs(ctx: ToolContext, args: SearchArgs) -> ToolOutput:
+async def search_jobs(ctx: ToolContext, args: SearchArgs) -> ToolOutput:
     query = SearchQuery(
         position=args.position, locations=args.locations, posted_within=args.posted_within
     )
     try:
-        response = run_search(
+        response = await run_search(
             ctx.db, ctx.user, query, ctx.sources, settings.search_results_per_source
         )
     except EmptyQueryError as err:
@@ -353,16 +353,18 @@ def one_target(args: TargetArgs) -> None:
         raise ToolError('Give either offer_id or search_result')
 
 
-def analyse(ctx: ToolContext, args: AnalyseArgs) -> ToolOutput:
+async def analyse(ctx: ToolContext, args: AnalyseArgs) -> ToolOutput:
     one_target(args)
     data: dict[str, Any] = {'resume_id': args.resume_id}
     try:
         if args.offer_id is not None:
-            row = analyse_offer(ctx.db, ctx.provider, ctx.user, args.offer_id, args.resume_id)
+            row = await analyse_offer(ctx.db, ctx.provider, ctx.user, args.offer_id, args.resume_id)
             result = AnalysisResult.model_validate(row, from_attributes=True)
         else:
             found = search_result(ctx, args.search_result or 0)
-            result = analyse_search_result(ctx.db, ctx.provider, ctx.user, found, args.resume_id)
+            result = await analyse_search_result(
+                ctx.db, ctx.provider, ctx.user, found, args.resume_id
+            )
             data['search_url'] = str(found.url)
     except job_offers.OfferNotFoundError as err:
         raise ToolError(f'No job offer with id {args.offer_id}') from err
@@ -395,44 +397,44 @@ def analyse(ctx: ToolContext, args: AnalyseArgs) -> ToolOutput:
     return ToolOutput(content, f'Analysed the match: {result.score}/100', data)
 
 
-def keep_search_analysis(ctx: ToolContext, url: str, offer_id: int) -> None:
+async def keep_search_analysis(ctx: ToolContext, url: str, offer_id: int) -> None:
     """A search result analysed earlier in the chat was saved: keep that analysis with
     the offer, so its page shows the same card (unless it already has an analysis)."""
     found = ctx.search_analyses.get(url)
-    if found is None or latest_analysis(ctx.db, ctx.user.id, offer_id) is not None:
+    if found is None or await latest_analysis(ctx.db, ctx.user.id, offer_id) is not None:
         return
     result = AnalysisResult.model_validate(found['analysis'])
-    store_analysis(ctx.db, ctx.user.id, offer_id, found.get('resume_id'), result)
+    await store_analysis(ctx.db, ctx.user.id, offer_id, found.get('resume_id'), result)
 
 
 # ---- write tools ---------------------------------------------------------------------------
 
 
-def describe_save(ctx: ToolContext, args: TargetArgs) -> str:
+async def describe_save(ctx: ToolContext, args: TargetArgs) -> str:
     one_target(args)
     if args.search_result is not None:
         found = search_result(ctx, args.search_result)
         return f'Save "{found.title}" at {found.company_name} to your saved offers'
-    offer = job_offers.get_job_offer(ctx.db, args.offer_id or 0, ctx.user.id)
+    offer = await job_offers.get_job_offer(ctx.db, args.offer_id or 0, ctx.user.id)
     if offer is None:
         raise ToolError(f'No job offer with id {args.offer_id}')
     return f'Save "{offer.title}" at {offer.company_name} to your saved offers'
 
 
-def save_offer(ctx: ToolContext, args: TargetArgs) -> ToolOutput:
-    describe_save(ctx, args)  # the same checks again: the offer may be gone since
+async def save_offer(ctx: ToolContext, args: TargetArgs) -> ToolOutput:
+    await describe_save(ctx, args)  # the same checks again: the offer may be gone since
     offer_id = args.offer_id
     if args.search_result is not None:
         found = search_result(ctx, args.search_result)
-        offer, created = add_private_offer(
+        offer, created = await add_private_offer(
             ctx.db, found, ctx.user.id, source=SourceKind.SEARCH, found_via=found.found_via
         )
         if created and settings.ai_enrich_saved_results:
-            enrich_saved_offer(ctx.db, offer, ctx.provider, ctx.pages)
+            await enrich_saved_offer(ctx.db, offer, ctx.provider, ctx.pages)
         offer_id = offer.id
-        keep_search_analysis(ctx, str(found.url), offer.id)
+        await keep_search_analysis(ctx, str(found.url), offer.id)
     try:
-        saved, created = applications.save_offer(ctx.db, ctx.user.id, offer_id or 0)
+        saved, created = await applications.save_offer(ctx.db, ctx.user.id, offer_id or 0)
     except applications.OfferNotFoundError as err:
         raise ToolError(f'No job offer with id {offer_id}') from err
     title = f'"{saved.job_offer.title}" at {saved.job_offer.company_name}'
@@ -441,9 +443,9 @@ def save_offer(ctx: ToolContext, args: TargetArgs) -> ToolOutput:
     return ToolOutput(as_json(result), note)
 
 
-def describe_status(ctx: ToolContext, args: StatusArgs) -> str:
+async def describe_status(ctx: ToolContext, args: StatusArgs) -> str:
     try:
-        found = applications.get_application(ctx.db, ctx.user.id, args.application_id)
+        found = await applications.get_application(ctx.db, ctx.user.id, args.application_id)
     except applications.ApplicationNotFoundError as err:
         raise ToolError(f'No application with id {args.application_id}') from err
     if found.status == args.status:
@@ -452,16 +454,16 @@ def describe_status(ctx: ToolContext, args: StatusArgs) -> str:
     return f'Move "{offer.title}" at {offer.company_name} from {found.status} to {args.status}'
 
 
-def set_status(ctx: ToolContext, args: StatusArgs) -> ToolOutput:
-    sentence = describe_status(ctx, args)
-    applications.update_application(
+async def set_status(ctx: ToolContext, args: StatusArgs) -> ToolOutput:
+    sentence = await describe_status(ctx, args)
+    await applications.update_application(
         ctx.db, ctx.user.id, args.application_id, ApplicationUpdate(status=args.status)
     )
     note = sentence.replace('Move', 'Moved', 1)
     return ToolOutput(as_json({'application_id': args.application_id, 'status': args.status}), note)
 
 
-def prepare_pasted_offer(ctx: ToolContext, args: PastedOfferArgs) -> PastedOfferArgs:
+async def prepare_pasted_offer(ctx: ToolContext, args: PastedOfferArgs) -> PastedOfferArgs:
     """Read the pasted posting with the AI, like the Add an offer page, into a draft offer.
 
     Whatever the model put in `draft` is replaced: the fields come from the posting only.
@@ -471,7 +473,7 @@ def prepare_pasted_offer(ctx: ToolContext, args: PastedOfferArgs) -> PastedOffer
         raise ToolError('There is no pasted job posting. Ask the user to paste the whole posting.')
     text = text[:MAX_POSTING_TEXT]
     try:
-        parsed = parse_offer(ctx.provider, text)
+        parsed = await parse_offer(ctx.provider, text)
     except (AIProviderError, AIOutputError) as err:
         raise ToolError(f"Couldn't read the posting: {err}") from err
     url = str(args.url) if args.url else find_link(text)
@@ -504,11 +506,11 @@ def prepare_pasted_offer(ctx: ToolContext, args: PastedOfferArgs) -> PastedOffer
     return args.model_copy(update={'draft': draft})
 
 
-def describe_pasted_offer(ctx: ToolContext, args: PastedOfferArgs) -> str:
+async def describe_pasted_offer(ctx: ToolContext, args: PastedOfferArgs) -> str:
     draft = args.draft
     if draft is None:
         raise ToolError('The posting was not read yet')
-    existing = ctx.db.scalar(
+    existing = await ctx.db.scalar(
         select(JobOffer).where(
             JobOffer.url == normalize_url(str(draft.url)), job_offers.visible_to(ctx.user.id)
         )
@@ -527,10 +529,10 @@ def describe_pasted_offer(ctx: ToolContext, args: PastedOfferArgs) -> str:
     return f'Add "{draft.title}" at {draft.company_name}{extra} to My offers'
 
 
-def add_pasted_offer(ctx: ToolContext, args: PastedOfferArgs) -> ToolOutput:
-    describe_pasted_offer(ctx, args)  # again: the same link may have been added since
+async def add_pasted_offer(ctx: ToolContext, args: PastedOfferArgs) -> ToolOutput:
+    await describe_pasted_offer(ctx, args)  # again: the same link may have been added since
     assert args.draft is not None
-    offer, _ = add_private_offer(ctx.db, args.draft, ctx.user.id)
+    offer, _ = await add_private_offer(ctx.db, args.draft, ctx.user.id)
     note = f'Added "{offer.title}" at {offer.company_name} to My offers'
     return ToolOutput(as_json({'offer_id': offer.id}), note, {'offer_id': offer.id})
 

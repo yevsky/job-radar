@@ -2,9 +2,9 @@ from collections.abc import Callable, Mapping
 
 import pytest
 from fastapi import status
-from fastapi.testclient import TestClient
+from httpx import AsyncClient
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies import get_search_sources
 from app.main import app
@@ -36,7 +36,7 @@ def make_result(
 
 
 @pytest.fixture
-def use_sources(api: TestClient) -> UseSources:
+def use_sources(api: AsyncClient) -> UseSources:
     """Make POST /search use the given sources instead of the ones from settings.
 
     Depends on `api`, whose teardown clears app.dependency_overrides after the test.
@@ -49,8 +49,10 @@ def use_sources(api: TestClient) -> UseSources:
     return use
 
 
-def search(api: TestClient, token: str, form: Mapping[str, object] = FORM) -> dict[str, object]:
-    response = api.post(URL, json=form, headers=auth_header(token))
+async def search(
+    api: AsyncClient, token: str, form: Mapping[str, object] = FORM
+) -> dict[str, object]:
+    response = await api.post(URL, json=form, headers=auth_header(token))
     assert response.status_code == status.HTTP_200_OK, response.text
     body: dict[str, object] = response.json()
     return body
@@ -62,12 +64,12 @@ def result_urls(body: dict[str, object]) -> list[str]:
     return [result['url'] for result in results]
 
 
-def test_search_returns_results_with_found_via_and_query(
-    api: TestClient, access_token: str, use_sources: UseSources
+async def test_search_returns_results_with_found_via_and_query(
+    api: AsyncClient, access_token: str, use_sources: UseSources
 ) -> None:
     use_sources(FakeSearchSource(results=[make_result('jobs/1', 'Python Developer')]))
 
-    body = search(api, access_token)
+    body = await search(api, access_token)
 
     assert body['query'] == 'Python developer Wrocław'
     assert body['page'] == 1
@@ -82,22 +84,22 @@ def test_search_returns_results_with_found_via_and_query(
     assert results[0]['found_via'] == 'fake'
 
 
-def test_source_receives_the_form_with_filters(
-    api: TestClient, access_token: str, use_sources: UseSources
+async def test_source_receives_the_form_with_filters(
+    api: AsyncClient, access_token: str, use_sources: UseSources
 ) -> None:
     source = FakeSearchSource()
     use_sources(source)
     form = {**FORM, 'country': 'de', 'posted_within': 'week'}
 
-    search(api, access_token, form)
+    await search(api, access_token, form)
 
     assert source.queries == [SearchQuery.model_validate(form)]
 
 
-def test_search_is_not_limited_to_the_profile(
-    api: TestClient, access_token: str, use_sources: UseSources
+async def test_search_is_not_limited_to_the_profile(
+    api: AsyncClient, access_token: str, use_sources: UseSources
 ) -> None:
-    api.put(
+    await api.put(
         '/profile/me',
         json={'desired_position': 'Python developer'},
         headers=auth_header(access_token),
@@ -105,26 +107,26 @@ def test_search_is_not_limited_to_the_profile(
     source = FakeSearchSource()
     use_sources(source)
 
-    body = search(api, access_token, {'position': 'Data engineer'})
+    body = await search(api, access_token, {'position': 'Data engineer'})
 
     assert body['query'] == 'Data engineer'
     assert source.queries[0].position == 'Data engineer'
 
 
-def test_search_saves_nothing(
-    api: TestClient, access_token: str, use_sources: UseSources, db: Session
+async def test_search_saves_nothing(
+    api: AsyncClient, access_token: str, use_sources: UseSources, db: AsyncSession
 ) -> None:
     use_sources(FakeSearchSource(results=[make_result('jobs/1'), make_result('jobs/2')]))
     count = select(func.count()).select_from(JobOffer)
-    before = db.scalar(count)
+    before = await db.scalar(count)
 
-    search(api, access_token)
+    await search(api, access_token)
 
-    assert db.scalar(count) == before
+    assert await db.scalar(count) == before
 
 
-def test_same_link_from_two_sources_is_returned_once(
-    api: TestClient, access_token: str, use_sources: UseSources
+async def test_same_link_from_two_sources_is_returned_once(
+    api: AsyncClient, access_token: str, use_sources: UseSources
 ) -> None:
     use_sources(
         FakeSearchSource(name='tavily', results=[make_result('jobs/1'), make_result('jobs/2')]),
@@ -134,7 +136,7 @@ def test_same_link_from_two_sources_is_returned_once(
         ),
     )
 
-    body = search(api, access_token)
+    body = await search(api, access_token)
 
     assert result_urls(body) == [
         'https://example.com/jobs/1',
@@ -146,29 +148,29 @@ def test_same_link_from_two_sources_is_returned_once(
     assert [r['found_via'] for r in results] == ['tavily', 'tavily', 'jsearch']
 
 
-def test_failing_source_is_reported_and_others_still_work(
-    api: TestClient, access_token: str, use_sources: UseSources
+async def test_failing_source_is_reported_and_others_still_work(
+    api: AsyncClient, access_token: str, use_sources: UseSources
 ) -> None:
     use_sources(
         FakeSearchSource(name='tavily', fail=True),
         FakeSearchSource(name='jsearch', results=[make_result('jobs/1')]),
     )
 
-    body = search(api, access_token)
+    body = await search(api, access_token)
 
     assert result_urls(body) == ['https://example.com/jobs/1']
     assert body['errors'] == [{'source': 'tavily', 'message': 'tavily is set to fail'}]
 
 
-def test_all_sources_failing_returns_200_with_errors(
-    api: TestClient, access_token: str, use_sources: UseSources
+async def test_all_sources_failing_returns_200_with_errors(
+    api: AsyncClient, access_token: str, use_sources: UseSources
 ) -> None:
     use_sources(
         FakeSearchSource(name='tavily', fail=True),
         FakeSearchSource(name='jsearch', fail=True),
     )
 
-    body = search(api, access_token)
+    body = await search(api, access_token)
 
     assert body['results'] == []
     errors = body['errors']
@@ -176,8 +178,8 @@ def test_all_sources_failing_returns_200_with_errors(
     assert [error['source'] for error in errors] == ['tavily', 'jsearch']
 
 
-def test_results_per_source_are_limited(
-    api: TestClient,
+async def test_results_per_source_are_limited(
+    api: AsyncClient,
     access_token: str,
     use_sources: UseSources,
     monkeypatch: pytest.MonkeyPatch,
@@ -185,7 +187,7 @@ def test_results_per_source_are_limited(
     monkeypatch.setattr('app.routers.search.settings.search_results_per_source', 2)
     use_sources(FakeSearchSource(results=[make_result(f'jobs/{n}') for n in range(5)]))
 
-    body = search(api, access_token)
+    body = await search(api, access_token)
 
     assert len(result_urls(body)) == 2
 
@@ -198,26 +200,26 @@ def test_results_per_source_are_limited(
         {'position': '   '},
     ],
 )
-def test_form_without_position_returns_422(
-    api: TestClient, access_token: str, use_sources: UseSources, form: dict[str, object]
+async def test_form_without_position_returns_422(
+    api: AsyncClient, access_token: str, use_sources: UseSources, form: dict[str, object]
 ) -> None:
     source = FakeSearchSource()
     use_sources(source)
 
-    response = api.post(URL, json=form, headers=auth_header(access_token))
+    response = await api.post(URL, json=form, headers=auth_header(access_token))
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     assert response.json()['detail'] == 'Add a position to search for'
     assert source.queries == []  # no source was asked
 
 
-def test_page_past_the_last_returns_422(
-    api: TestClient, access_token: str, use_sources: UseSources
+async def test_page_past_the_last_returns_422(
+    api: AsyncClient, access_token: str, use_sources: UseSources
 ) -> None:
     use_sources(FakeSearchSource())
     form = {**FORM, 'page': 11}
 
-    response = api.post(URL, json=form, headers=auth_header(access_token))
+    response = await api.post(URL, json=form, headers=auth_header(access_token))
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
@@ -225,12 +227,12 @@ def test_page_past_the_last_returns_422(
 # GET /admin/search-sources
 
 
-def test_admin_sees_each_source_and_whether_it_works(
-    api: TestClient, admin_token: str, use_sources: UseSources
+async def test_admin_sees_each_source_and_whether_it_works(
+    api: AsyncClient, admin_token: str, use_sources: UseSources
 ) -> None:
     use_sources(FakeSearchSource(name='tavily'), FakeSearchSource(name='jsearch', fail=True))
 
-    response = api.get(
+    response = await api.get(
         '/admin/search-sources', params={'check': True}, headers=auth_header(admin_token)
     )
 
@@ -241,19 +243,19 @@ def test_admin_sees_each_source_and_whether_it_works(
     ]
 
 
-def test_fake_source_from_the_registry_returns_demo_results(
-    api: TestClient, access_token: str, monkeypatch: pytest.MonkeyPatch
+async def test_fake_source_from_the_registry_returns_demo_results(
+    api: AsyncClient, access_token: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The 'fake' source as the registry builds it; SEARCH_SOURCES in .env doesn't matter."""
     monkeypatch.setattr('app.dependencies.search_sources', build_sources(['fake']))
 
-    body = search(api, access_token, {'position': 'Python developer'})  # no city filter
+    body = await search(api, access_token, {'position': 'Python developer'})  # no city filter
 
     assert len(result_urls(body)) == 8
 
 
-def test_offers_far_from_the_wanted_level_are_left_out(
-    api: TestClient, access_token: str, use_sources: UseSources
+async def test_offers_far_from_the_wanted_level_are_left_out(
+    api: AsyncClient, access_token: str, use_sources: UseSources
 ) -> None:
     titles = [
         'Junior Python Developer',
@@ -267,7 +269,7 @@ def test_offers_far_from_the_wanted_level_are_left_out(
         FakeSearchSource(results=[make_result(f'jobs/{i}', t) for i, t in enumerate(titles)])
     )
 
-    body = search(api, access_token, {'position': 'Junior Python developer'})
+    body = await search(api, access_token, {'position': 'Junior Python developer'})
 
     results = body['results']
     assert isinstance(results, list)
@@ -279,12 +281,12 @@ def test_offers_far_from_the_wanted_level_are_left_out(
     ]
 
 
-def test_without_a_level_nothing_is_left_out(
-    api: TestClient, access_token: str, use_sources: UseSources
+async def test_without_a_level_nothing_is_left_out(
+    api: AsyncClient, access_token: str, use_sources: UseSources
 ) -> None:
     use_sources(FakeSearchSource(results=[make_result('jobs/1', 'Senior Python Developer')]))
 
-    body = search(api, access_token, {'position': 'Python developer'})
+    body = await search(api, access_token, {'position': 'Python developer'})
 
     assert len(result_urls(body)) == 1
 
@@ -292,15 +294,15 @@ def test_without_a_level_nothing_is_left_out(
 # pages
 
 
-def test_next_page_returns_the_next_results(
-    api: TestClient, access_token: str, use_sources: UseSources, monkeypatch: pytest.MonkeyPatch
+async def test_next_page_returns_the_next_results(
+    api: AsyncClient, access_token: str, use_sources: UseSources, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr('app.routers.search.settings.search_results_per_source', 2)
     use_sources(FakeSearchSource(results=[make_result(f'jobs/{n}') for n in range(5)]))
 
-    first = search(api, access_token)
-    second = search(api, access_token, {**FORM, 'page': 2})
-    third = search(api, access_token, {**FORM, 'page': 3})
+    first = await search(api, access_token)
+    second = await search(api, access_token, {**FORM, 'page': 2})
+    third = await search(api, access_token, {**FORM, 'page': 3})
 
     assert result_urls(first) == ['https://example.com/jobs/0', 'https://example.com/jobs/1']
     assert first['has_more'] is True
@@ -310,8 +312,8 @@ def test_next_page_returns_the_next_results(
     assert third['has_more'] is False
 
 
-def test_has_more_if_any_source_has_more(
-    api: TestClient, access_token: str, use_sources: UseSources, monkeypatch: pytest.MonkeyPatch
+async def test_has_more_if_any_source_has_more(
+    api: AsyncClient, access_token: str, use_sources: UseSources, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr('app.routers.search.settings.search_results_per_source', 1)
     use_sources(
@@ -319,27 +321,27 @@ def test_has_more_if_any_source_has_more(
         FakeSearchSource(name='jsearch', results=[make_result('j1'), make_result('j2')]),
     )
 
-    assert search(api, access_token)['has_more'] is True
+    assert (await search(api, access_token))['has_more'] is True
 
 
-def test_only_the_first_page_counts_toward_the_limit(
-    api: TestClient, access_token: str, use_sources: UseSources
+async def test_only_the_first_page_counts_toward_the_limit(
+    api: AsyncClient, access_token: str, use_sources: UseSources
 ) -> None:
     use_sources(FakeSearchSource())
 
-    first = search(api, access_token)
-    second = search(api, access_token, {**FORM, 'page': 2})
+    first = await search(api, access_token)
+    second = await search(api, access_token, {**FORM, 'page': 2})
 
     assert second['searches_left_today'] == first['searches_left_today']
-    usage = api.get('/search/usage', headers=auth_header(access_token)).json()
+    usage = (await api.get('/search/usage', headers=auth_header(access_token))).json()
     assert usage['used_today'] == 1
 
 
 # cities
 
 
-def test_offers_from_other_cities_are_left_out(
-    api: TestClient, access_token: str, use_sources: UseSources
+async def test_offers_from_other_cities_are_left_out(
+    api: AsyncClient, access_token: str, use_sources: UseSources
 ) -> None:
     places = [
         'Warszawa, Mazowieckie, Poland',
@@ -355,7 +357,7 @@ def test_offers_from_other_cities_are_left_out(
         )
     )
 
-    body = search(
+    body = await search(
         api, access_token, {'position': 'Python developer', 'locations': ['Warsaw', 'Wrocław']}
     )
 
@@ -370,22 +372,24 @@ def test_offers_from_other_cities_are_left_out(
     assert body['hidden'] == 2  # Katowice and Remote
 
 
-def test_remote_offers_are_kept_when_remote_is_asked(
-    api: TestClient, access_token: str, use_sources: UseSources
+async def test_remote_offers_are_kept_when_remote_is_asked(
+    api: AsyncClient, access_token: str, use_sources: UseSources
 ) -> None:
     use_sources(FakeSearchSource(results=[make_result('jobs/1', location='Remote')]))
 
-    body = search(api, access_token, {'position': 'Python developer', 'locations': ['Remote']})
+    body = await search(
+        api, access_token, {'position': 'Python developer', 'locations': ['Remote']}
+    )
 
     assert len(result_urls(body)) == 1
 
 
-def test_without_cities_every_place_is_kept(
-    api: TestClient, access_token: str, use_sources: UseSources
+async def test_without_cities_every_place_is_kept(
+    api: AsyncClient, access_token: str, use_sources: UseSources
 ) -> None:
     use_sources(FakeSearchSource(results=[make_result('jobs/1', location='Katowice')]))
 
-    body = search(api, access_token, {'position': 'Python developer'})
+    body = await search(api, access_token, {'position': 'Python developer'})
 
     assert len(result_urls(body)) == 1
 
@@ -396,8 +400,8 @@ def hidden(body: dict[str, object]) -> list[tuple[str, str]]:
     return [(row['title'], row['hidden_because']) for row in rows]
 
 
-def test_hidden_results_come_with_the_reason(
-    api: TestClient, access_token: str, use_sources: UseSources
+async def test_hidden_results_come_with_the_reason(
+    api: AsyncClient, access_token: str, use_sources: UseSources
 ) -> None:
     use_sources(
         FakeSearchSource(
@@ -409,7 +413,7 @@ def test_hidden_results_come_with_the_reason(
         )
     )
 
-    body = search(
+    body = await search(
         api, access_token, {'position': 'Junior Python developer', 'locations': ['Wrocław']}
     )
 
@@ -421,12 +425,14 @@ def test_hidden_results_come_with_the_reason(
     assert body['hidden'] == 2
 
 
-def test_a_hidden_result_has_everything_needed_to_save_it(
-    api: TestClient, access_token: str, use_sources: UseSources
+async def test_a_hidden_result_has_everything_needed_to_save_it(
+    api: AsyncClient, access_token: str, use_sources: UseSources
 ) -> None:
     use_sources(FakeSearchSource(results=[make_result('jobs/1', location='Katowice')]))
 
-    body = search(api, access_token, {'position': 'Python developer', 'locations': ['Wrocław']})
+    body = await search(
+        api, access_token, {'position': 'Python developer', 'locations': ['Wrocław']}
+    )
 
     rows = body['hidden_results']
     assert isinstance(rows, list)
@@ -435,23 +441,25 @@ def test_a_hidden_result_has_everything_needed_to_save_it(
     assert rows[0]['company_name'] == 'Codesky'
 
 
-def test_a_link_hidden_by_one_source_and_found_by_another_is_shown_once(
-    api: TestClient, access_token: str, use_sources: UseSources
+async def test_a_link_hidden_by_one_source_and_found_by_another_is_shown_once(
+    api: AsyncClient, access_token: str, use_sources: UseSources
 ) -> None:
     use_sources(
         FakeSearchSource('first', results=[make_result('jobs/1', location='Wrocław')]),
         FakeSearchSource('second', results=[make_result('jobs/1', location='Wrocław')]),
     )
 
-    body = search(api, access_token, {'position': 'Python developer', 'locations': ['Wrocław']})
+    body = await search(
+        api, access_token, {'position': 'Python developer', 'locations': ['Wrocław']}
+    )
 
     assert result_urls(body) == ['https://example.com/jobs/1']
     assert hidden(body) == []
 
 
-def test_without_hidden_results_the_list_is_empty(
-    api: TestClient, access_token: str, use_sources: UseSources
+async def test_without_hidden_results_the_list_is_empty(
+    api: AsyncClient, access_token: str, use_sources: UseSources
 ) -> None:
     use_sources(FakeSearchSource(results=[make_result('jobs/1')]))
-    body = search(api, access_token)
+    body = await search(api, access_token)
     assert (body['hidden'], body['hidden_results']) == (0, [])

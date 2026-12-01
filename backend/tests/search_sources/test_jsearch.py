@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import status
-from fastapi.testclient import TestClient
+from httpx import AsyncClient
 from pydantic import SecretStr
 
 from app.dependencies import get_search_sources
@@ -28,8 +28,8 @@ QUERY = SearchQuery(position='Python developer')
 Handler = Callable[[httpx.Request], httpx.Response]
 
 
-def mock_client(handler: Handler) -> httpx.Client:
-    return httpx.Client(transport=httpx.MockTransport(handler))
+def mock_client(handler: Handler) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
 
 def make_source(handler: Handler) -> JSearchSource:
@@ -65,8 +65,8 @@ def sent_params(requests: list[httpx.Request]) -> dict[str, str]:
 # --- mapping ---------------------------------------------------------------------------
 
 
-def test_sample_maps_to_offers() -> None:
-    offers = make_source(answer()).search(QUERY, 10).offers
+async def test_sample_maps_to_offers() -> None:
+    offers = (await make_source(answer()).search(QUERY, 10)).offers
 
     assert [o.title for o in offers] == [
         'Junior Python Developer',
@@ -84,8 +84,8 @@ def test_sample_maps_to_offers() -> None:
     assert first.experience_level == 'junior'  # from 'Junior Python Developer'
 
 
-def test_remote_job_has_remote_location() -> None:
-    remote = make_source(answer()).search(QUERY, 10).offers[1]
+async def test_remote_job_has_remote_location() -> None:
+    remote = (await make_source(answer()).search(QUERY, 10)).offers[1]
 
     assert remote.location == 'Poland (remote)'  # job_location plus remote
     assert remote.employment_type == EmploymentType.CONTRACT
@@ -93,32 +93,32 @@ def test_remote_job_has_remote_location() -> None:
     assert remote.deadline is None
 
 
-def test_unknown_employment_type_gives_none() -> None:
-    temporary = make_source(answer()).search(QUERY, 10).offers[2]
+async def test_unknown_employment_type_gives_none() -> None:
+    temporary = (await make_source(answer()).search(QUERY, 10)).offers[2]
 
     assert temporary.employment_type is None
 
 
-def test_without_job_location_city_and_country_are_used() -> None:
-    temporary = make_source(answer()).search(QUERY, 10).offers[2]
+async def test_without_job_location_city_and_country_are_used() -> None:
+    temporary = (await make_source(answer()).search(QUERY, 10)).offers[2]
 
     assert temporary.location == 'Kraków, PL'
 
 
-def test_skill_names_that_are_too_long_are_dropped() -> None:
-    temporary = make_source(answer()).search(QUERY, 10).offers[2]
+async def test_skill_names_that_are_too_long_are_dropped() -> None:
+    temporary = (await make_source(answer()).search(QUERY, 10)).offers[2]
 
     assert temporary.technologies == ['Django']
 
 
-def test_broken_job_is_skipped_and_the_rest_returned() -> None:
-    offers = make_source(answer()).search(QUERY, 10).offers
+async def test_broken_job_is_skipped_and_the_rest_returned() -> None:
+    offers = (await make_source(answer()).search(QUERY, 10)).offers
 
     assert len(offers) == 3  # 4 in the sample, the one without employer_name is left out
 
 
-def test_results_are_cut_to_the_limit() -> None:
-    assert len(make_source(answer()).search(QUERY, 2).offers) == 2
+async def test_results_are_cut_to_the_limit() -> None:
+    assert len((await make_source(answer()).search(QUERY, 2)).offers) == 2
 
 
 def test_remote_job_in_a_city_keeps_the_city() -> None:
@@ -127,15 +127,15 @@ def test_remote_job_in_a_city_keeps_the_city() -> None:
     assert location_of(job) == 'Warszawa, Mazowieckie, Poland (remote)'
 
 
-def test_short_page_has_no_more() -> None:
-    assert make_source(answer()).search(QUERY, 10).has_more is False  # 4 jobs of 10
+async def test_short_page_has_no_more() -> None:
+    assert (await make_source(answer()).search(QUERY, 10)).has_more is False  # 4 jobs of 10
 
 
-def test_full_page_may_have_more() -> None:
+async def test_full_page_may_have_more() -> None:
     jobs = SAMPLE['data']['jobs']
     full = {'data': {'jobs': [jobs[0]] * 10}}
 
-    assert make_source(answer(200, full)).search(QUERY, 10).has_more is True
+    assert (await make_source(answer(200, full)).search(QUERY, 10)).has_more is True
 
 
 def test_jsearch_uses_every_filter() -> None:
@@ -145,10 +145,10 @@ def test_jsearch_uses_every_filter() -> None:
 # --- the request -----------------------------------------------------------------------
 
 
-def test_request_sends_query_page_country_and_api_key(
+async def test_request_sends_query_page_country_and_api_key(
     recording: JSearchSource, requests: list[httpx.Request]
 ) -> None:
-    recording.search(QUERY.model_copy(update={'locations': ['Warsaw', 'Wrocław']}), 5)
+    await recording.search(QUERY.model_copy(update={'locations': ['Warsaw', 'Wrocław']}), 5)
 
     request = requests[0]
     assert request.method == 'GET'
@@ -162,10 +162,10 @@ def test_request_sends_query_page_country_and_api_key(
     }
 
 
-def test_form_country_and_page_are_sent(
+async def test_form_country_and_page_are_sent(
     recording: JSearchSource, requests: list[httpx.Request]
 ) -> None:
-    recording.search(QUERY.model_copy(update={'country': 'de', 'page': 3}), 5)
+    await recording.search(QUERY.model_copy(update={'country': 'de', 'page': 3}), 5)
 
     params = sent_params(requests)
     assert params['country'] == 'de'
@@ -176,22 +176,22 @@ def test_form_country_and_page_are_sent(
     ('posted_within', 'date_posted'),
     [(PostedWithin.DAY, 'today'), (PostedWithin.WEEK, 'week'), (PostedWithin.MONTH, 'month')],
 )
-def test_posted_within_becomes_date_posted(
+async def test_posted_within_becomes_date_posted(
     recording: JSearchSource,
     requests: list[httpx.Request],
     posted_within: PostedWithin,
     date_posted: str,
 ) -> None:
-    recording.search(QUERY.model_copy(update={'posted_within': posted_within}), 5)
+    await recording.search(QUERY.model_copy(update={'posted_within': posted_within}), 5)
 
     assert sent_params(requests)['date_posted'] == date_posted
 
 
-def test_level_stays_in_the_phrase_and_is_not_a_jsearch_filter(
+async def test_level_stays_in_the_phrase_and_is_not_a_jsearch_filter(
     recording: JSearchSource, requests: list[httpx.Request]
 ) -> None:
     """job_requirements gave 0 jobs for Poland; the level is a word in the position instead."""
-    recording.search(QUERY.model_copy(update={'position': 'Junior Python developer'}), 5)
+    await recording.search(QUERY.model_copy(update={'position': 'Junior Python developer'}), 5)
 
     assert 'job_requirements' not in sent_params(requests)
     assert sent_params(requests)['query'] == 'Junior Python developer'
@@ -201,36 +201,36 @@ def test_level_stays_in_the_phrase_and_is_not_a_jsearch_filter(
 
 
 @pytest.mark.parametrize('status_code', [401, 403, 429, 500])
-def test_http_error_raises_search_source_error(status_code: int) -> None:
+async def test_http_error_raises_search_source_error(status_code: int) -> None:
     with pytest.raises(SearchSourceError, match=f'JSearch answered {status_code}'):
-        make_source(answer(status_code, {'message': 'error'})).search(QUERY, 5)
+        await make_source(answer(status_code, {'message': 'error'})).search(QUERY, 5)
 
 
-def test_timeout_raises_search_source_error() -> None:
+async def test_timeout_raises_search_source_error() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectTimeout('timed out', request=request)
 
     with pytest.raises(SearchSourceError, match='could not be reached'):
-        make_source(handler).search(QUERY, 5)
+        await make_source(handler).search(QUERY, 5)
 
 
 @pytest.mark.parametrize(
     'body', [{'status': 'OK'}, {'data': 'nope'}, {'data': {'jobs': 'nope'}}, ['a', 'list']]
 )
-def test_unexpected_json_raises_search_source_error(body: Any) -> None:
+async def test_unexpected_json_raises_search_source_error(body: Any) -> None:
     with pytest.raises(SearchSourceError, match='could not read'):
-        make_source(answer(200, body)).search(QUERY, 5)
+        await make_source(answer(200, body)).search(QUERY, 5)
 
 
 # --- test() ----------------------------------------------------------------------------
 
 
-def test_test_is_true_when_jsearch_answers(recording: JSearchSource) -> None:
-    assert recording.test() is True
+async def test_test_is_true_when_jsearch_answers(recording: JSearchSource) -> None:
+    assert await recording.test() is True
 
 
-def test_test_is_false_instead_of_raising() -> None:
-    assert make_source(answer(403, {'message': 'not subscribed'})).test() is False
+async def test_test_is_false_instead_of_raising() -> None:
+    assert await make_source(answer(403, {'message': 'not subscribed'})).test() is False
 
 
 # --- registry --------------------------------------------------------------------------
@@ -259,8 +259,8 @@ def test_registry_without_key_fails_with_a_clear_message(
 # --- both sources in POST /search ------------------------------------------------------
 
 
-def test_search_with_tavily_and_jsearch_returns_results_from_both(
-    api: TestClient, access_token: str
+async def test_search_with_tavily_and_jsearch_returns_results_from_both(
+    api: AsyncClient, access_token: str
 ) -> None:
     tavily = TavilySource(
         api_key='t',
@@ -269,7 +269,7 @@ def test_search_with_tavily_and_jsearch_returns_results_from_both(
     )
     app.dependency_overrides[get_search_sources] = lambda: [tavily, make_source(answer())]
 
-    response = api.post(
+    response = await api.post(
         '/search', json={'position': 'Python developer'}, headers=auth_header(access_token)
     )
 

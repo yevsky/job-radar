@@ -35,7 +35,7 @@ class FakeAIProvider(AIProvider):
         self.tool_specs: list[list[ToolSpec]] = []  # the tools offered in every chat_tools call
 
     @override
-    def chat(self, messages: list[ChatMessage], json_mode: bool = True) -> str:
+    async def chat(self, messages: list[ChatMessage], json_mode: bool = True) -> str:
         self.calls.append(list(messages))
         if self.fail:
             raise AIProviderError('fake provider is set to fail')
@@ -43,7 +43,7 @@ class FakeAIProvider(AIProvider):
         return self.responses[index]
 
     @override
-    def chat_tools(self, messages: list[ToolMessage], tools: list[ToolSpec]) -> ToolTurn:
+    async def chat_tools(self, messages: list[ToolMessage], tools: list[ToolSpec]) -> ToolTurn:
         self.tool_calls.append(list(messages))
         self.tool_specs.append(list(tools))
         if self.fail:
@@ -52,5 +52,5 @@ class FakeAIProvider(AIProvider):
         return self.turns[index]
 
     @override
-    def test(self) -> bool:
+    async def test(self) -> bool:
         return not self.fail

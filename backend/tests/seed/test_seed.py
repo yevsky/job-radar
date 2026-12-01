@@ -2,9 +2,9 @@ import json
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
+from httpx import AsyncClient
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import JobOffer
 from app.models.enums import SourceKind
@@ -51,26 +51,30 @@ def test_seed_offers_cover_every_city_and_remote(rows: list[dict[str, Any]]) -> 
 # --- importing it ---------------------------------------------------------------------
 
 
-def test_seed_creates_all_offers_as_posted(db: Session, rows: list[dict[str, Any]]) -> None:
-    report = seed_offers(db)
+async def test_seed_creates_all_offers_as_posted(
+    db: AsyncSession, rows: list[dict[str, Any]]
+) -> None:
+    report = await seed_offers(db)
 
     assert report.created == len(rows)
     assert report.errors == []
-    offers = db.scalars(select(JobOffer)).all()
+    offers = (await db.scalars(select(JobOffer))).all()
     assert len(offers) == len(rows)
     assert {offer.source for offer in offers} == {SourceKind.POSTED}
     assert all(offer.owner_id is None for offer in offers)
     assert all(offer.description for offer in offers)
 
 
-def test_seeding_twice_creates_no_duplicates(db: Session, rows: list[dict[str, Any]]) -> None:
-    seed_offers(db)
+async def test_seeding_twice_creates_no_duplicates(
+    db: AsyncSession, rows: list[dict[str, Any]]
+) -> None:
+    await seed_offers(db)
 
-    report = seed_offers(db)
+    report = await seed_offers(db)
 
     assert report.created == 0
     assert report.updated == len(rows)
-    assert len(db.scalars(select(JobOffer)).all()) == len(rows)
+    assert len((await db.scalars(select(JobOffer))).all()) == len(rows)
 
 
 @pytest.mark.parametrize(
@@ -82,13 +86,15 @@ def test_seeding_twice_creates_no_duplicates(db: Session, rows: list[dict[str, A
     ],
     ids=['technology', 'location', 'level'],
 )
-def test_filters_find_seeded_offers(
-    api: TestClient, access_token: str, db: Session, params: dict[str, str], check: Any
+async def test_filters_find_seeded_offers(
+    api: AsyncClient, access_token: str, db: AsyncSession, params: dict[str, str], check: Any
 ) -> None:
-    seed_offers(db)
+    await seed_offers(db)
 
-    body = api.get(
-        '/job-offers', params={**params, 'limit': 100}, headers=auth_header(access_token)
+    body = (
+        await api.get(
+            '/job-offers', params={**params, 'limit': 100}, headers=auth_header(access_token)
+        )
     ).json()
 
     assert body['total'] > 0

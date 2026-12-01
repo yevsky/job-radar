@@ -279,11 +279,11 @@ class TavilySource(SearchSource):
     features = frozenset({SourceFeature.POSTED_WITHIN})
 
     def __init__(
-        self, api_key: str, domains: list[str], client: httpx.Client | None = None
+        self, api_key: str, domains: list[str], client: httpx.AsyncClient | None = None
     ) -> None:
         self.api_key = api_key
         self.domains = domains
-        self.client = client or httpx.Client(timeout=TIMEOUT_SECONDS)  # tests pass their own
+        self.client = client or httpx.AsyncClient(timeout=TIMEOUT_SECONDS)  # tests pass their own
 
     def build_body(self, query: SearchQuery) -> dict[str, Any]:
         """The JSON body of the request: the phrase plus Tavily's own filters.
@@ -303,10 +303,10 @@ class TavilySource(SearchSource):
             body['include_domains'] = self.domains
         return body
 
-    def send(self, body: dict[str, Any]) -> list[Any]:
+    async def send(self, body: dict[str, Any]) -> list[Any]:
         """POST the body to Tavily and return its 'results' list; raise SearchSourceError."""
         try:
-            response = self.client.post(
+            response = await self.client.post(
                 TAVILY_URL,
                 json=body,
                 headers={'Authorization': f'Bearer {self.api_key}'},
@@ -325,13 +325,13 @@ class TavilySource(SearchSource):
             raise SearchSourceError('Tavily sent a response we could not read')
         return results
 
-    def search(self, query: SearchQuery, limit: int) -> SourcePage:
+    async def search(self, query: SearchQuery, limit: int) -> SourcePage:
         """Everything Tavily found, on page 1; `limit` is not used, since the results that
         survive the filters are few. Later pages are empty and cost no credit."""
         del limit
         if query.page > 1:
             return SourcePage()
-        rows = self.send(self.build_body(query))
+        rows = await self.send(self.build_body(query))
         page = SourcePage()
         for row in rows:
             offer, reason = read_row(row, query.cities())
@@ -343,9 +343,9 @@ class TavilySource(SearchSource):
                 page.hidden.append(HiddenOffer(offer, reason))
         return page
 
-    def test(self) -> bool:
+    async def test(self) -> bool:
         try:
-            self.send({'query': 'python developer', 'max_results': 1})
+            await self.send({'query': 'python developer', 'max_results': 1})
         except SearchSourceError:
             return False
         return True

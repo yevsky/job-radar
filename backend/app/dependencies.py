@@ -20,7 +20,7 @@ from app.services.search import enabled_sources
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl='/auth/login')
 
 
-def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: DbSession) -> User:
+async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: DbSession) -> User:
     """Return the user the bearer token belongs to, or raise 401."""
     credentials_error = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -33,7 +33,7 @@ def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: DbSessio
     except (jwt.InvalidTokenError, KeyError, ValueError) as err:
         raise credentials_error from err
 
-    user = db.get(User, user_id)
+    user = await db.get(User, user_id)
     if user is None:
         raise credentials_error
 
@@ -72,9 +72,9 @@ def get_search_sources() -> list[SearchSource]:
 SearchSources = Annotated[list[SearchSource], Depends(get_search_sources)]
 
 
-def get_enabled_search_sources(sources: SearchSources, db: DbSession) -> list[SearchSource]:
+async def get_enabled_search_sources(sources: SearchSources, db: DbSession) -> list[SearchSource]:
     """The server's sources minus the ones an admin switched off: what searches may ask."""
-    return enabled_sources(db, sources)
+    return await enabled_sources(db, sources)
 
 
 # Use this for anything a user runs; SearchSources (all of them) is for the admin pages

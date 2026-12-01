@@ -6,11 +6,12 @@ look current. Running it again deletes the demo account and creates it anew. The
 offers come from `just seed`; they are loaded first if the board is empty.
 """
 
+import asyncio
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import SessionLocal
 from app.models import (
@@ -198,15 +199,15 @@ def at(now: datetime, days_ago: int, hour: int = 9) -> datetime:
     return min(moment, now)
 
 
-def delete_demo_user(db: Session) -> None:
+async def delete_demo_user(db: AsyncSession) -> None:
     """Delete the demo account; the database deletes everything that is only theirs."""
-    user = db.scalar(select(User).where(User.email == DEMO_EMAIL))
+    user = await db.scalar(select(User).where(User.email == DEMO_EMAIL))
     if user is not None:
-        db.delete(user)
-        db.commit()
+        await db.delete(user)
+        await db.commit()
 
 
-def fill_profile(db: Session, user: User) -> None:
+async def fill_profile(db: AsyncSession, user: User) -> None:
     user.profile = UserProfile(
         desired_position='Python developer', experience_level=ExperienceLevel.JUNIOR
     )
@@ -217,7 +218,7 @@ def fill_profile(db: Session, user: User) -> None:
         UserPreferredEmploymentType(employment_type=kind)
         for kind in (EmploymentType.FULL_TIME, EmploymentType.B2B)
     ]
-    user.technologies = get_or_create_technologies(db, SKILLS)
+    user.technologies = await get_or_create_technologies(db, SKILLS)
 
 
 def make_application(
@@ -244,8 +245,8 @@ def make_application(
     )
 
 
-def public_offer(db: Session, title: str, company: str) -> JobOffer:
-    offer = db.scalar(
+async def public_offer(db: AsyncSession, title: str, company: str) -> JobOffer:
+    offer = await db.scalar(
         select(JobOffer).where(
             JobOffer.owner_id.is_(None),
             JobOffer.title == title,
@@ -270,20 +271,22 @@ def interview_moment(now: datetime, item: DemoApplication) -> datetime | None:
     return datetime.combine(day, time(item.interview_hour), tzinfo=UTC)
 
 
-def seed_demo(db: Session, now: datetime | None = None) -> User:
+async def seed_demo(db: AsyncSession, now: datetime | None = None) -> User:
     """Create the demo account anew and return it."""
     now = now or datetime.now(UTC)
-    has_public_offers = db.scalar(select(JobOffer.id).where(JobOffer.owner_id.is_(None)).limit(1))
+    has_public_offers = await db.scalar(
+        select(JobOffer.id).where(JobOffer.owner_id.is_(None)).limit(1)
+    )
     if has_public_offers is None:
-        seed_offers(db)
+        await seed_offers(db)
 
-    delete_demo_user(db)
-    user = register_user(db, UserRegister(email=DEMO_EMAIL, password=DEMO_PASSWORD))
+    await delete_demo_user(db)
+    user = await register_user(db, UserRegister(email=DEMO_EMAIL, password=DEMO_PASSWORD))
     user.created_at = at(now, 45, hour=8)
-    fill_profile(db, user)
+    await fill_profile(db, user)
 
     for item in APPLICATIONS:
-        offer = public_offer(db, item.title, item.company)
+        offer = await public_offer(db, item.title, item.company)
         db.add(
             make_application(user, offer, item.steps, now, item.notes, interview_moment(now, item))
         )
@@ -300,20 +303,20 @@ def seed_demo(db: Session, now: datetime | None = None) -> User:
             employment_type=private.employment_type,
             description=private.description,
             deadline=end_of_day(now, private.deadline_in_days),
-            technologies=get_or_create_technologies(db, private.technologies),
+            technologies=await get_or_create_technologies(db, private.technologies),
             created_at=at(now, private.steps[0][1] if private.steps else 1),
         )
         db.add(offer)
         if private.steps:
             db.add(make_application(user, offer, private.steps, now))
 
-    db.commit()
+    await db.commit()
     return user
 
 
-def main() -> None:
-    with SessionLocal() as db:
-        user = seed_demo(db)
+async def main() -> None:
+    async with SessionLocal() as db:
+        user = await seed_demo(db)
         print(
             f'Demo account ready: {DEMO_EMAIL} / {DEMO_PASSWORD} '
             f'({len(APPLICATIONS) + 1} applications, {len(PRIVATE_OFFERS)} private offers, '
@@ -322,4 +325,4 @@ def main() -> None:
 
 
 if __name__ == '__main__':
-    main()
+    asyncio.run(main())

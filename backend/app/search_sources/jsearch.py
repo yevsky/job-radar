@@ -92,11 +92,11 @@ class JSearchSource(SearchSource):
     features = frozenset(SourceFeature)  # country, date_posted and page are JSearch filters
 
     def __init__(
-        self, api_key: str, country: str = 'pl', client: httpx.Client | None = None
+        self, api_key: str, country: str = 'pl', client: httpx.AsyncClient | None = None
     ) -> None:
         self.api_key = api_key
-        self.country = country  # for test(); a search sends the form's country
-        self.client = client or httpx.Client(timeout=TIMEOUT_SECONDS)  # tests pass their own
+        self.country = country  # for await test(); a search sends the form's country
+        self.client = client or httpx.AsyncClient(timeout=TIMEOUT_SECONDS)  # tests pass their own
 
     def build_params(self, query: SearchQuery) -> dict[str, str]:
         """The query string of the request: the phrase plus JSearch's own filters."""
@@ -113,10 +113,10 @@ class JSearchSource(SearchSource):
             params['date_posted'] = DATE_POSTED[query.posted_within]
         return params
 
-    def send(self, params: dict[str, str]) -> list[Any]:
+    async def send(self, params: dict[str, str]) -> list[Any]:
         """GET JSearch with the params and return its jobs list; raise SearchSourceError."""
         try:
-            response = self.client.get(
+            response = await self.client.get(
                 JSEARCH_URL,
                 params=params,
                 headers={'x-api-key': self.api_key},
@@ -135,15 +135,17 @@ class JSearchSource(SearchSource):
             raise SearchSourceError('JSearch sent a response we could not read')
         return jobs
 
-    def search(self, query: SearchQuery, limit: int) -> SourcePage:
-        jobs = self.send(self.build_params(query))
+    async def search(self, query: SearchQuery, limit: int) -> SourcePage:
+        jobs = await self.send(self.build_params(query))
         offers = [offer for job in jobs if (offer := to_offer(job)) is not None]
         # a JSearch page holds 10 jobs; a full page means the next one may have more
         return SourcePage(offers=offers[:limit], has_more=len(jobs) >= JSEARCH_PAGE_SIZE)
 
-    def test(self) -> bool:
+    async def test(self) -> bool:
         try:
-            self.send({'query': 'python developer', 'num_pages': '1', 'country': self.country})
+            await self.send(
+                {'query': 'python developer', 'num_pages': '1', 'country': self.country}
+            )
         except SearchSourceError:
             return False
         return True

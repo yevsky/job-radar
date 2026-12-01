@@ -2,7 +2,7 @@ from datetime import timedelta
 
 import pytest
 from fastapi import status
-from fastapi.testclient import TestClient
+from httpx import AsyncClient
 
 from app.core.token import create_access_token
 from tests.helpers import PASSWORD, auth_header
@@ -11,8 +11,8 @@ from tests.helpers import USER_EMAIL as EMAIL
 # /register tests
 
 
-def test_register_returns_201_and_user_without_password(api: TestClient) -> None:
-    response = api.post('/auth/register', json={'email': EMAIL, 'password': PASSWORD})
+async def test_register_returns_201_and_user_without_password(api: AsyncClient) -> None:
+    response = await api.post('/auth/register', json={'email': EMAIL, 'password': PASSWORD})
 
     assert response.status_code == status.HTTP_201_CREATED
     body = response.json()
@@ -23,8 +23,8 @@ def test_register_returns_201_and_user_without_password(api: TestClient) -> None
 
 @pytest.mark.usefixtures('registered_user_id')
 @pytest.mark.parametrize('email', [EMAIL, 'USER@Example.com'])
-def test_register_with_taken_email_returns_409(api: TestClient, email: str) -> None:
-    response = api.post('/auth/register', json={'email': email, 'password': PASSWORD})
+async def test_register_with_taken_email_returns_409(api: AsyncClient, email: str) -> None:
+    response = await api.post('/auth/register', json={'email': email, 'password': PASSWORD})
 
     assert response.status_code == status.HTTP_409_CONFLICT
 
@@ -37,8 +37,10 @@ def test_register_with_taken_email_returns_409(api: TestClient, email: str) -> N
         {'email': EMAIL},
     ],
 )
-def test_register_with_invalid_input_returns_422(api: TestClient, payload: dict[str, str]) -> None:
-    response = api.post('/auth/register', json=payload)
+async def test_register_with_invalid_input_returns_422(
+    api: AsyncClient, payload: dict[str, str]
+) -> None:
+    response = await api.post('/auth/register', json=payload)
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
@@ -47,8 +49,8 @@ def test_register_with_invalid_input_returns_422(api: TestClient, payload: dict[
 
 
 @pytest.mark.usefixtures('registered_user_id')
-def test_login_returns_bearer_token(api: TestClient) -> None:
-    response = api.post('/auth/login', data={'username': EMAIL, 'password': PASSWORD})
+async def test_login_returns_bearer_token(api: AsyncClient) -> None:
+    response = await api.post('/auth/login', data={'username': EMAIL, 'password': PASSWORD})
 
     assert response.status_code == status.HTTP_200_OK
     body = response.json()
@@ -57,9 +59,13 @@ def test_login_returns_bearer_token(api: TestClient) -> None:
 
 
 @pytest.mark.usefixtures('registered_user_id')
-def test_login_with_wrong_password_and_unknown_email_fail_the_same_way(api: TestClient) -> None:
-    wrong_password = api.post('/auth/login', data={'username': EMAIL, 'password': 'wrong-pass'})
-    unknown_email = api.post(
+async def test_login_with_wrong_password_and_unknown_email_fail_the_same_way(
+    api: AsyncClient,
+) -> None:
+    wrong_password = await api.post(
+        '/auth/login', data={'username': EMAIL, 'password': 'wrong-pass'}
+    )
+    unknown_email = await api.post(
         '/auth/login', data={'username': 'nobody@example.com', 'password': PASSWORD}
     )
 
@@ -71,30 +77,30 @@ def test_login_with_wrong_password_and_unknown_email_fail_the_same_way(api: Test
 # /me tests
 
 
-def test_me_returns_the_logged_in_user(api: TestClient, access_token: str) -> None:
-    response = api.get('/auth/me', headers=auth_header(access_token))
+async def test_me_returns_the_logged_in_user(api: AsyncClient, access_token: str) -> None:
+    response = await api.get('/auth/me', headers=auth_header(access_token))
 
     assert response.status_code == status.HTTP_200_OK
     assert response.json()['email'] == EMAIL
 
 
-def test_me_with_garbage_token_returns_401(api: TestClient) -> None:
-    response = api.get('/auth/me', headers=auth_header('not-a-real-token'))
+async def test_me_with_garbage_token_returns_401(api: AsyncClient) -> None:
+    response = await api.get('/auth/me', headers=auth_header('not-a-real-token'))
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
-def test_me_with_expired_token_returns_401(api: TestClient, registered_user_id: int) -> None:
+async def test_me_with_expired_token_returns_401(api: AsyncClient, registered_user_id: int) -> None:
     token = create_access_token(str(registered_user_id), expires_delta=timedelta(minutes=-1))
 
-    response = api.get('/auth/me', headers=auth_header(token))
+    response = await api.get('/auth/me', headers=auth_header(token))
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
-def test_me_with_token_for_missing_user_returns_401(api: TestClient) -> None:
+async def test_me_with_token_for_missing_user_returns_401(api: AsyncClient) -> None:
     token = create_access_token('999999')
 
-    response = api.get('/auth/me', headers=auth_header(token))
+    response = await api.get('/auth/me', headers=auth_header(token))
 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED

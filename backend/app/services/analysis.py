@@ -276,7 +276,7 @@ def consistent_red_flags(red_flags: list[str], reasons: list[str], covered: list
     ]
 
 
-def analyse(
+async def analyse(
     provider: AIProvider,
     offer: JobOfferImport,
     profile: ProfileRead,
@@ -288,10 +288,12 @@ def analyse(
     for that the CV names counts as covered.
     Raises AIProviderError or AIOutputError like every AI call.
     """
-    found = generate(provider, offer_requirements_messages(offer, profile), OfferRequirementsOutput)
+    found = await generate(
+        provider, offer_requirements_messages(offer, profile), OfferRequirementsOutput
+    )
     requirements = with_offer_technologies(found.requirements, offer.technologies)
     facts = facts_text(offer, profile, requirements, resume_text)
-    judgement = generate(
+    judgement = await generate(
         provider,
         offer_judgement_messages(offer, profile, facts, resume_text),
         OfferJudgementOutput,

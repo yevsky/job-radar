@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.base import AIProvider, ChatMessage, ToolCall, ToolMessage, ToolResult, ToolTurn
 from app.ai.prompts import assistant_system_message
@@ -66,9 +66,9 @@ def now() -> datetime:
 # ---- conversations -------------------------------------------------------------------------
 
 
-def list_conversations(db: Session, user_id: int) -> list[Conversation]:
+async def list_conversations(db: AsyncSession, user_id: int) -> list[Conversation]:
     return list(
-        db.scalars(
+        await db.scalars(
             select(Conversation)
             .where(Conversation.user_id == user_id)
             .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
@@ -76,15 +76,15 @@ def list_conversations(db: Session, user_id: int) -> list[Conversation]:
     )
 
 
-def create_conversation(db: Session, user_id: int) -> Conversation:
+async def create_conversation(db: AsyncSession, user_id: int) -> Conversation:
     conversation = Conversation(user_id=user_id)
     db.add(conversation)
-    db.commit()
+    await db.commit()
     return conversation
 
 
-def get_conversation(db: Session, user_id: int, conversation_id: int) -> Conversation:
-    conversation = db.scalar(
+async def get_conversation(db: AsyncSession, user_id: int, conversation_id: int) -> Conversation:
+    conversation = await db.scalar(
         select(Conversation).where(
             Conversation.id == conversation_id, Conversation.user_id == user_id
         )
@@ -94,19 +94,19 @@ def get_conversation(db: Session, user_id: int, conversation_id: int) -> Convers
     return conversation
 
 
-def rename_conversation(
-    db: Session, user_id: int, conversation_id: int, title: str
+async def rename_conversation(
+    db: AsyncSession, user_id: int, conversation_id: int, title: str
 ) -> Conversation:
     """A new name; updated_at stays, so renaming doesn't move the chat to the top."""
-    conversation = get_conversation(db, user_id, conversation_id)
+    conversation = await get_conversation(db, user_id, conversation_id)
     conversation.title = title
-    db.commit()
+    await db.commit()
     return conversation
 
 
-def delete_conversation(db: Session, user_id: int, conversation_id: int) -> None:
-    db.delete(get_conversation(db, user_id, conversation_id))
-    db.commit()
+async def delete_conversation(db: AsyncSession, user_id: int, conversation_id: int) -> None:
+    await db.delete(await get_conversation(db, user_id, conversation_id))
+    await db.commit()
 
 
 def add_row(
@@ -190,7 +190,7 @@ def last_search(conversation: Conversation) -> list[SearchResult]:
 
 
 def tool_context(
-    db: Session,
+    db: AsyncSession,
     user: User,
     provider: AIProvider,
     sources: list[SearchSource],
@@ -217,7 +217,7 @@ def tool_context(
 # ---- the loop ------------------------------------------------------------------------------
 
 
-def run_call(
+async def run_call(
     ctx: ToolContext,
     conversation: Conversation,
     call: ToolCall,
@@ -233,18 +233,18 @@ def run_call(
             if len(pending) >= MAX_PENDING:
                 raise ToolError(TOO_MANY_CHANGES)
             if tool.prepare is not None:
-                args = tool.prepare(ctx, args)
+                args = await tool.prepare(ctx, args)
             arguments = args.model_dump(mode='json')
             if any(a.tool == tool.name and a.arguments == arguments for a in pending):
                 raise ToolError(ALREADY_ASKED)
             assert tool.describe is not None
-            summary = tool.describe(ctx, args)
+            summary = await tool.describe(ctx, args)
             action = ChatAction(tool=tool.name, arguments=arguments, summary=summary)
             conversation.actions.append(action)
             content = as_json({'waiting_for_user': summary})
             note = 'Prepared a change for you to confirm'
         else:
-            output = tool.run(ctx, args)
+            output = await tool.run(ctx, args)
             content, note, data = output.content, output.note, output.data
         is_error = False
     except ToolError as err:
@@ -272,8 +272,8 @@ def close_pending(conversation: Conversation, why: str) -> None:
             action.resolved_at = now()
 
 
-def send_message(
-    db: Session,
+async def send_message(
+    db: AsyncSession,
     provider: AIProvider,
     user: User,
     sources: list[SearchSource],
@@ -286,12 +286,12 @@ def send_message(
     Returns the new rows (the user's message first) and the actions waiting for confirmation.
     Rows are saved even if the provider fails half way (AIProviderError goes to the caller).
     """
-    conversation = get_conversation(db, user.id, conversation_id)
+    conversation = await get_conversation(db, user.id, conversation_id)
     close_pending(conversation, 'The user wrote a new message instead')
     if conversation.title is None:
         conversation.title = content[:TITLE_CHARS]
     added = [add_row(conversation, ChatRole.USER, content)]
-    db.commit()
+    await db.commit()
 
     ctx = tool_context(db, user, provider, sources, pages, conversation)
     history: list[ToolMessage] = [
@@ -302,13 +302,13 @@ def send_message(
     pending: list[ChatAction] = []
     try:
         for _ in range(MAX_STEPS):
-            turn = provider.chat_tools(history, specs)
+            turn = await provider.chat_tools(history, specs)
             if not turn.tool_calls:
                 added.append(add_row(conversation, ChatRole.ASSISTANT, turn.text))
                 break
             history.append(turn)
             for call in turn.tool_calls:
-                row, result, action = run_call(ctx, conversation, call, pending)
+                row, result, action = await run_call(ctx, conversation, call, pending)
                 added.append(row)
                 history.append(result)
                 if action is not None:
@@ -320,7 +320,7 @@ def send_message(
             added.append(add_row(conversation, ChatRole.ASSISTANT, STEP_LIMIT_TEXT))
     finally:
         conversation.updated_at = now()
-        db.commit()
+        await db.commit()
     return added, pending
 
 
@@ -336,8 +336,8 @@ def get_action(conversation: Conversation, action_id: int) -> ChatAction:
     raise ActionNotFoundError
 
 
-def confirm_action(
-    db: Session,
+async def confirm_action(
+    db: AsyncSession,
     provider: AIProvider,
     user: User,
     sources: list[SearchSource],
@@ -346,12 +346,12 @@ def confirm_action(
     action_id: int,
 ) -> tuple[ChatAction, ConversationMessage]:
     """Run the change the user confirmed. The answer is written by code, not by the model."""
-    conversation = get_conversation(db, user.id, conversation_id)
+    conversation = await get_conversation(db, user.id, conversation_id)
     action = get_action(conversation, action_id)
     ctx = tool_context(db, user, provider, sources, pages, conversation)
     tool = get_tool(action.tool)
     try:
-        output = tool.run(ctx, tool.parse(action.arguments))  # checks everything again
+        output = await tool.run(ctx, tool.parse(action.arguments))  # checks everything again
         action.status, action.result = ActionStatus.CONFIRMED, output.note
         text = f'Done: {output.note}.'
     except ToolError as err:
@@ -360,17 +360,17 @@ def confirm_action(
     action.resolved_at = now()
     row = add_row(conversation, ChatRole.ASSISTANT, text)
     conversation.updated_at = now()
-    db.commit()
+    await db.commit()
     return action, row
 
 
-def cancel_action(
-    db: Session, user_id: int, conversation_id: int, action_id: int
+async def cancel_action(
+    db: AsyncSession, user_id: int, conversation_id: int, action_id: int
 ) -> tuple[ChatAction, ConversationMessage]:
-    conversation = get_conversation(db, user_id, conversation_id)
+    conversation = await get_conversation(db, user_id, conversation_id)
     action = get_action(conversation, action_id)
     action.status, action.result, action.resolved_at = ActionStatus.CANCELLED, None, now()
     row = add_row(conversation, ChatRole.ASSISTANT, f'Cancelled: {action.summary}.')
     conversation.updated_at = now()
-    db.commit()
+    await db.commit()
     return action, row

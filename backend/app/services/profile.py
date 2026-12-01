@@ -1,4 +1,4 @@
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
     User,
@@ -31,45 +31,47 @@ def get_profile(user: User) -> ProfileRead:
     return to_profile_read(user)
 
 
-def upsert_profile(db: Session, user: User, data: ProfileUpdate) -> ProfileRead:
+async def upsert_profile(db: AsyncSession, user: User, data: ProfileUpdate) -> ProfileRead:
     if user.profile is None:
         user.profile = UserProfile()
 
     for field, value in data.model_dump().items():
         setattr(user.profile, field, value)
 
-    db.commit()
-    db.refresh(user)
+    await db.commit()
+    await db.refresh(user)
 
     return to_profile_read(user)
 
 
-def set_locations(db: Session, user: User, data: LocationsUpdate) -> ProfileRead:
+async def set_locations(db: AsyncSession, user: User, data: LocationsUpdate) -> ProfileRead:
     user.preferred_locations = [UserPreferredLocation(location=loc) for loc in data.locations]
-    db.commit()
-    db.refresh(user)
+    await db.commit()
+    await db.refresh(user)
     return to_profile_read(user)
 
 
-def set_employment_types(db: Session, user: User, data: EmploymentTypesUpdate) -> ProfileRead:
+async def set_employment_types(
+    db: AsyncSession, user: User, data: EmploymentTypesUpdate
+) -> ProfileRead:
     user.preferred_employment_types = [
         UserPreferredEmploymentType(employment_type=t) for t in data.employment_types
     ]
-    db.commit()
-    db.refresh(user)
+    await db.commit()
+    await db.refresh(user)
     return to_profile_read(user)
 
 
-def set_skills(db: Session, user: User, data: SkillsUpdate) -> ProfileRead:
-    user.technologies = get_or_create_technologies(db, data.skills)
-    db.commit()
-    db.refresh(user)
+async def set_skills(db: AsyncSession, user: User, data: SkillsUpdate) -> ProfileRead:
+    user.technologies = await get_or_create_technologies(db, data.skills)
+    await db.commit()
+    await db.refresh(user)
     return to_profile_read(user)
 
 
-def delete_profile(db: Session, user: User) -> None:
+async def delete_profile(db: AsyncSession, user: User) -> None:
     user.profile = None
     user.preferred_locations = []
     user.preferred_employment_types = []
     user.technologies = []
-    db.commit()
+    await db.commit()

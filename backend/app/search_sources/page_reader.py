@@ -12,7 +12,7 @@ TIMEOUT_SECONDS = 15
 
 class PageReader(ABC):
     @abstractmethod
-    def read(self, url: str) -> str | None:
+    async def read(self, url: str) -> str | None:
         """The page's text, or None if it can't be read. Never raises: a page we can't
         read only means less data, never a failed request."""
 
@@ -20,14 +20,14 @@ class PageReader(ABC):
 class TavilyPageReader(PageReader):
     """Tavily Extract: same key as Tavily search; 1 credit per 5 pages read."""
 
-    def __init__(self, api_key: str, client: httpx.Client | None = None) -> None:
+    def __init__(self, api_key: str, client: httpx.AsyncClient | None = None) -> None:
         self.api_key = api_key
-        self.client = client or httpx.Client(timeout=TIMEOUT_SECONDS)  # tests pass their own
+        self.client = client or httpx.AsyncClient(timeout=TIMEOUT_SECONDS)  # tests pass their own
 
     @override
-    def read(self, url: str) -> str | None:
+    async def read(self, url: str) -> str | None:
         try:
-            response = self.client.post(
+            response = await self.client.post(
                 TAVILY_EXTRACT_URL,
                 json={'urls': [url], 'extract_depth': 'basic', 'format': 'text'},
                 headers={'Authorization': f'Bearer {self.api_key}'},
@@ -51,7 +51,7 @@ class FakePageReader(PageReader):
         self.urls: list[str] = []
 
     @override
-    def read(self, url: str) -> str | None:
+    async def read(self, url: str) -> str | None:
         self.urls.append(url)
         return self.pages.get(url)
 

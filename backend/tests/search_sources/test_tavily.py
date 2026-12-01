@@ -33,7 +33,7 @@ Handler = Callable[[httpx.Request], httpx.Response]
 
 def make_source(handler: Handler) -> TavilySource:
     """A TavilySource whose HTTP client never touches the network: handler answers instead."""
-    client = httpx.Client(transport=httpx.MockTransport(handler))
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     return TavilySource(api_key='tvly-test-key', domains=DOMAINS, client=client)
 
 
@@ -65,8 +65,8 @@ def sent_body(requests: list[httpx.Request]) -> dict[str, Any]:
 # --- mapping ---------------------------------------------------------------------------
 
 
-def test_sample_maps_to_offers() -> None:
-    offers = make_source(answer()).search(QUERY, 10).offers
+async def test_sample_maps_to_offers() -> None:
+    offers = (await make_source(answer()).search(QUERY, 10)).offers
 
     assert [(o.title, o.company_name, str(o.url)) for o in offers] == [
         ('Junior Python Developer', 'Codesky', 'https://www.linkedin.com/jobs/view/1234567890'),
@@ -138,9 +138,9 @@ def test_company_from_url(title: str, url: str, company: str | None) -> None:
     assert company_from_url(url, title) == company
 
 
-def test_every_result_is_returned_whatever_the_limit() -> None:
+async def test_every_result_is_returned_whatever_the_limit() -> None:
     """Few results survive the list-page and city filters, so Tavily's are never cut."""
-    assert len(make_source(answer()).search(QUERY, 2).offers) == 3
+    assert len((await make_source(answer()).search(QUERY, 2)).offers) == 3
 
 
 @pytest.mark.parametrize(
@@ -188,10 +188,10 @@ def test_rows_that_are_not_offers_give_none(row: object) -> None:
 # --- the request -----------------------------------------------------------------------
 
 
-def test_request_sends_query_domains_and_key(
+async def test_request_sends_query_domains_and_key(
     recording: TavilySource, requests: list[httpx.Request]
 ) -> None:
-    recording.search(QUERY, 5)
+    await recording.search(QUERY, 5)
 
     request = requests[0]
     assert request.method == 'POST'
@@ -206,20 +206,22 @@ def test_request_sends_query_domains_and_key(
     assert 'time_range' not in body
 
 
-def test_posted_within_becomes_time_range(
+async def test_posted_within_becomes_time_range(
     recording: TavilySource, requests: list[httpx.Request]
 ) -> None:
-    recording.search(QUERY.model_copy(update={'posted_within': PostedWithin.WEEK}), 5)
+    await recording.search(QUERY.model_copy(update={'posted_within': PostedWithin.WEEK}), 5)
 
     assert sent_body(requests)['time_range'] == 'week'
 
 
-def test_tavily_has_one_page() -> None:
-    assert make_source(answer()).search(QUERY, 10).has_more is False
+async def test_tavily_has_one_page() -> None:
+    assert (await make_source(answer()).search(QUERY, 10)).has_more is False
 
 
-def test_second_page_sends_nothing(recording: TavilySource, requests: list[httpx.Request]) -> None:
-    page = recording.search(QUERY.model_copy(update={'page': 2}), 10)
+async def test_second_page_sends_nothing(
+    recording: TavilySource, requests: list[httpx.Request]
+) -> None:
+    page = await recording.search(QUERY.model_copy(update={'page': 2}), 10)
 
     assert page.offers == []
     assert page.has_more is False
@@ -273,8 +275,8 @@ def test_tavily_uses_only_the_date_filter() -> None:
     assert make_source(answer()).features == {'posted_within'}
 
 
-def test_list_pages_are_hidden_with_the_reason_and_broken_rows_skipped() -> None:
-    page = make_source(answer()).search(QUERY, 10)
+async def test_list_pages_are_hidden_with_the_reason_and_broken_rows_skipped() -> None:
+    page = await make_source(answer()).search(QUERY, 10)
 
     assert [(h.offer.title, h.reason) for h in page.hidden] == [
         ('Python Jobs Wrocław', 'list_page')
@@ -282,19 +284,21 @@ def test_list_pages_are_hidden_with_the_reason_and_broken_rows_skipped() -> None
     assert page.skipped == 1  # the row with 'not a link' can't even be shown
 
 
-def test_max_results_is_at_most_100(recording: TavilySource, requests: list[httpx.Request]) -> None:
-    recording.search(QUERY, 500)
+async def test_max_results_is_at_most_100(
+    recording: TavilySource, requests: list[httpx.Request]
+) -> None:
+    await recording.search(QUERY, 500)
 
     assert sent_body(requests)['max_results'] == 100
 
 
-def test_no_domains_sends_no_include_domains(requests: list[httpx.Request]) -> None:
+async def test_no_domains_sends_no_include_domains(requests: list[httpx.Request]) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         return httpx.Response(200, json=SAMPLE)
 
-    client = httpx.Client(transport=httpx.MockTransport(handler))
-    TavilySource(api_key='k', domains=[], client=client).search(QUERY, 5)
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    await TavilySource(api_key='k', domains=[], client=client).search(QUERY, 5)
 
     assert 'include_domains' not in sent_body(requests)
 
@@ -303,35 +307,35 @@ def test_no_domains_sends_no_include_domains(requests: list[httpx.Request]) -> N
 
 
 @pytest.mark.parametrize('status', [401, 429, 500])
-def test_http_error_raises_search_source_error(status: int) -> None:
+async def test_http_error_raises_search_source_error(status: int) -> None:
     with pytest.raises(SearchSourceError, match=f'Tavily answered {status}'):
-        make_source(answer(status, {'detail': 'error'})).search(QUERY, 5)
+        await make_source(answer(status, {'detail': 'error'})).search(QUERY, 5)
 
 
-def test_timeout_raises_search_source_error() -> None:
+async def test_timeout_raises_search_source_error() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout('timed out', request=request)
 
     with pytest.raises(SearchSourceError, match='could not be reached'):
-        make_source(handler).search(QUERY, 5)
+        await make_source(handler).search(QUERY, 5)
 
 
 @pytest.mark.parametrize('body', [{'no_results': []}, {'results': 'nope'}, ['a', 'list']])
-def test_unexpected_json_raises_search_source_error(body: Any) -> None:
+async def test_unexpected_json_raises_search_source_error(body: Any) -> None:
     with pytest.raises(SearchSourceError, match='could not read'):
-        make_source(answer(200, body)).search(QUERY, 5)
+        await make_source(answer(200, body)).search(QUERY, 5)
 
 
-def test_response_that_is_not_json_raises_search_source_error() -> None:
+async def test_response_that_is_not_json_raises_search_source_error() -> None:
     source = make_source(lambda _request: httpx.Response(200, text='<html>oops</html>'))
 
     with pytest.raises(SearchSourceError, match='could not read'):
-        source.search(QUERY, 5)
+        await source.search(QUERY, 5)
 
 
-def test_error_message_does_not_contain_the_key() -> None:
+async def test_error_message_does_not_contain_the_key() -> None:
     with pytest.raises(SearchSourceError) as info:
-        make_source(answer(401, {'detail': 'bad key'})).search(QUERY, 5)
+        await make_source(answer(401, {'detail': 'bad key'})).search(QUERY, 5)
 
     assert 'tvly-test-key' not in str(info.value)
 
@@ -339,15 +343,15 @@ def test_error_message_does_not_contain_the_key() -> None:
 # --- test() ----------------------------------------------------------------------------
 
 
-def test_test_is_true_when_tavily_answers(
+async def test_test_is_true_when_tavily_answers(
     recording: TavilySource, requests: list[httpx.Request]
 ) -> None:
-    assert recording.test() is True
+    assert await recording.test() is True
     assert sent_body(requests)['max_results'] == 1
 
 
-def test_test_is_false_instead_of_raising() -> None:
-    assert make_source(answer(401, {'detail': 'bad key'})).test() is False
+async def test_test_is_false_instead_of_raising() -> None:
+    assert await make_source(answer(401, {'detail': 'bad key'})).test() is False
 
 
 # --- registry --------------------------------------------------------------------------

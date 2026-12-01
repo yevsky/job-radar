@@ -1,8 +1,9 @@
+import asyncio
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.levels import fits_level, levels_in
@@ -23,7 +24,7 @@ from app.schemas.search import (
     SourceError,
     SourceStatus,
 )
-from app.search_sources.base import SearchSource, SearchSourceError
+from app.search_sources.base import SearchSource, SearchSourceError, SourcePage
 from app.services.job_offer_import import normalize_url
 
 
@@ -51,24 +52,26 @@ class NoSourcesError(Exception):
     """An admin switched off every search source, so there is nothing to ask."""
 
 
-def switched_off(db: Session) -> set[str]:
+async def switched_off(db: AsyncSession) -> set[str]:
     """Names of the sources an admin switched off for everyone."""
     return set(
-        db.scalars(select(SearchSourceSwitch.name).where(SearchSourceSwitch.is_enabled.is_(False)))
+        await db.scalars(
+            select(SearchSourceSwitch.name).where(SearchSourceSwitch.is_enabled.is_(False))
+        )
     )
 
 
-def enabled_sources(db: Session, sources: list[SearchSource]) -> list[SearchSource]:
+async def enabled_sources(db: AsyncSession, sources: list[SearchSource]) -> list[SearchSource]:
     """The server's sources (SEARCH_SOURCES) minus the ones an admin switched off."""
-    off = switched_off(db)
+    off = await switched_off(db)
     return [source for source in sources if source.name not in off]
 
 
-def list_source_switches(
-    db: Session, sources: list[SearchSource], check: bool = False
+async def list_source_switches(
+    db: AsyncSession, sources: list[SearchSource], check: bool = False
 ) -> list[SourceStatus]:
     """Every source the server has, with its switch; `check` also calls each one's API."""
-    switches = {row.name: row for row in db.scalars(select(SearchSourceSwitch))}
+    switches = {row.name: row for row in await db.scalars(select(SearchSourceSwitch))}
     result = []
     for source in sources:
         switch = switches.get(source.name)
@@ -76,7 +79,7 @@ def list_source_switches(
             SourceStatus(
                 name=source.name,
                 enabled=switch.is_enabled if switch else True,
-                ok=source.test() if check else None,
+                ok=await source.test() if check else None,
                 features=sorted(source.features),
                 updated_at=switch.updated_at if switch else None,
             )
@@ -84,20 +87,20 @@ def list_source_switches(
     return result
 
 
-def set_source_enabled(
-    db: Session, name: str, enabled: bool, admin: User, sources: list[SearchSource]
+async def set_source_enabled(
+    db: AsyncSession, name: str, enabled: bool, admin: User, sources: list[SearchSource]
 ) -> SourceStatus:
     """Switch a source on or off for every user. Users' own choices are kept as they are."""
     if name not in {source.name for source in sources}:
         raise UnknownSourceError([name])
-    switch = db.get(SearchSourceSwitch, name)
+    switch = await db.get(SearchSourceSwitch, name)
     if switch is None:
         switch = SearchSourceSwitch(name=name, is_enabled=enabled)
         db.add(switch)
     switch.is_enabled = enabled
     switch.updated_by_id = admin.id
-    db.commit()
-    return next(s for s in list_source_switches(db, sources) if s.name == name)
+    await db.commit()
+    return next(s for s in await list_source_switches(db, sources) if s.name == name)
 
 
 def chosen_sources(user: User, sources: list[SearchSource]) -> list[SearchSource]:
@@ -120,8 +123,8 @@ def get_source_choice(
     )
 
 
-def set_source_choice(
-    db: Session, user: User, names: list[str] | None, sources: list[SearchSource]
+async def set_source_choice(
+    db: AsyncSession, user: User, names: list[str] | None, sources: list[SearchSource]
 ) -> SearchSourcesRead:
     """Save which sources the user's searches ask; None means all of them again.
 
@@ -134,7 +137,7 @@ def set_source_choice(
             raise UnknownSourceError(unknown)
         names = list(dict.fromkeys(names))  # drop repeats, keep the order
     user.search_sources = names
-    db.commit()
+    await db.commit()
     return get_source_choice(user, sources)
 
 
@@ -182,10 +185,10 @@ def daily_limit(user: User) -> int:
     return settings.search_daily_limit
 
 
-def searches_today(db: Session, user_id: int) -> int:
+async def searches_today(db: AsyncSession, user_id: int) -> int:
     """How many searches the user has run since midnight UTC today."""
     midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    count = db.scalar(
+    count = await db.scalar(
         select(func.count())
         .select_from(SearchRun)
         .where(SearchRun.user_id == user_id, SearchRun.created_at >= midnight)
@@ -193,9 +196,9 @@ def searches_today(db: Session, user_id: int) -> int:
     return count or 0
 
 
-def get_usage(db: Session, user: User) -> SearchUsage:
+async def get_usage(db: AsyncSession, user: User) -> SearchUsage:
     limit = daily_limit(user)
-    used = searches_today(db, user.id)
+    used = await searches_today(db, user.id)
     return SearchUsage(daily_limit=limit, used_today=used, left_today=max(limit - used, 0))
 
 
@@ -225,7 +228,17 @@ def hidden_reason(
     return None
 
 
-def collect_results(query: SearchQuery, sources: list[SearchSource], limit: int) -> Collected:
+async def ask(
+    source: SearchSource, query: SearchQuery, limit: int
+) -> SourcePage | SearchSourceError:
+    """The source's page, or its error: one failing source must not stop the others."""
+    try:
+        return await source.search(query, limit)
+    except SearchSourceError as err:
+        return err
+
+
+async def collect_results(query: SearchQuery, sources: list[SearchSource], limit: int) -> Collected:
     """Ask every source for the query's page and merge the answers.
 
     A source that fails is listed in errors and the others still count. A link found by
@@ -239,11 +252,12 @@ def collect_results(query: SearchQuery, sources: list[SearchSource], limit: int)
     found = Collected()
     seen_urls: set[str] = set()
 
-    for source in sources:
-        try:
-            page = source.search(query, limit)
-        except SearchSourceError as err:
-            found.errors.append(SourceError(source=source.name, message=str(err)))
+    # All sources are asked at the same time: the search takes as long as the slowest
+    # source, not the sum of all of them. The answers are merged in the sources' order.
+    answers = await asyncio.gather(*(ask(source, query, limit) for source in sources))
+    for source, page in zip(sources, answers, strict=True):
+        if isinstance(page, SearchSourceError):
+            found.errors.append(SourceError(source=source.name, message=str(page)))
             continue
         found.has_more = found.has_more or page.has_more
         found.unreadable += page.skipped
@@ -266,8 +280,8 @@ def collect_results(query: SearchQuery, sources: list[SearchSource], limit: int)
     return found
 
 
-def run_search(
-    db: Session, user: User, query: SearchQuery, sources: list[SearchSource], limit: int
+async def run_search(
+    db: AsyncSession, user: User, query: SearchQuery, sources: list[SearchSource], limit: int
 ) -> SearchResponse:
     """Run one search for the user, within their daily limit. Results are not saved.
 
@@ -280,17 +294,17 @@ def run_search(
     if not sources:
         raise NoSourcesError  # every source is switched off; checked before the limit
 
-    usage = get_usage(db, user)
+    usage = await get_usage(db, user)
     first_page = query.page == 1
     if first_page and usage.left_today == 0:
         raise SearchLimitError  # checked before any source is called, so it costs nothing
 
-    found = collect_results(query, chosen_sources(user, sources), limit)
+    found = await collect_results(query, chosen_sources(user, sources), limit)
 
     left = usage.left_today
     if first_page:
         db.add(SearchRun(user_id=user.id, result_count=len(found.results)))
-        db.commit()
+        await db.commit()
         left -= 1
 
     return SearchResponse(
@@ -313,11 +327,11 @@ def to_limit_read(user: User) -> SearchLimitRead:
     )
 
 
-def set_search_limit(db: Session, user_id: int, limit: int | None) -> SearchLimitRead:
+async def set_search_limit(db: AsyncSession, user_id: int, limit: int | None) -> SearchLimitRead:
     """Give one user their own daily limit, or None to use the default again."""
-    user = db.get(User, user_id)
+    user = await db.get(User, user_id)
     if user is None:
         raise UserNotFoundError
     user.search_daily_limit = limit
-    db.commit()
+    await db.commit()
     return to_limit_read(user)

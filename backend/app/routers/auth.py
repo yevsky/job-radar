@@ -50,10 +50,10 @@ def clear_refresh_cookie(response: Response) -> None:
 
 
 @router.post('/register', response_model=UserRead, status_code=status.HTTP_201_CREATED)
-def register(data: UserRegister, db: DbSession) -> User:
+async def register(data: UserRegister, db: DbSession) -> User:
     """Create a new account."""
     try:
-        user = register_user(db, data)
+        user = await register_user(db, data)
     except EmailAlreadyRegisteredError as err:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail='Email already registered.'
@@ -63,14 +63,14 @@ def register(data: UserRegister, db: DbSession) -> User:
 
 
 @router.post('/login', response_model=Token)
-def login(
+async def login(
     form: Annotated[OAuth2PasswordRequestForm, Depends()], db: DbSession, response: Response
 ) -> Token:
     """Exchange email and password for an access token.
 
     Also sets the refresh cookie, so the browser stays logged in until you log out.
     """
-    user = authenticate_user(db, form.username, form.password)
+    user = await authenticate_user(db, form.username, form.password)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -78,12 +78,12 @@ def login(
             headers={'WWW-Authenticate': 'Bearer'},
         )
 
-    set_refresh_cookie(response, issue_refresh_token(db, user))
+    set_refresh_cookie(response, await issue_refresh_token(db, user))
     return Token(access_token=create_access_token(str(user.id)))
 
 
 @router.post('/refresh', response_model=Token)
-def refresh(db: DbSession, response: Response, refresh_token: RefreshCookie = None) -> Token:
+async def refresh(db: DbSession, response: Response, refresh_token: RefreshCookie = None) -> Token:
     """A new access token from the refresh cookie, without the password.
 
     The cookie is replaced by a new one each time. 401 means the login ended (logged out,
@@ -92,7 +92,7 @@ def refresh(db: DbSession, response: Response, refresh_token: RefreshCookie = No
     try:
         if refresh_token is None:
             raise InvalidRefreshTokenError
-        user, new_token = rotate_refresh_token(db, refresh_token)
+        user, new_token = await rotate_refresh_token(db, refresh_token)
     except InvalidRefreshTokenError as err:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -112,13 +112,13 @@ def _cleared_cookie_header() -> str:
 
 
 @router.post('/logout', status_code=status.HTTP_204_NO_CONTENT)
-def logout(db: DbSession, response: Response, refresh_token: RefreshCookie = None) -> None:
+async def logout(db: DbSession, response: Response, refresh_token: RefreshCookie = None) -> None:
     """End the login on this browser: the refresh token stops working and the cookie goes.
 
     Needs no access token, so logging out works even after it expired.
     """
     if refresh_token is not None:
-        revoke_refresh_token(db, refresh_token)
+        await revoke_refresh_token(db, refresh_token)
     clear_refresh_cookie(response)
 
 
