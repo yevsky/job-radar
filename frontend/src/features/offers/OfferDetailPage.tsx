@@ -2,6 +2,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 
 import { deleteJobOffer, getJobOffer } from '@/api/jobOffers'
 import { Icon } from '@/components/Icon'
+import { Markdown } from '@/components/Markdown'
 import { ErrorBox, Loading } from '@/components/ui'
 import { MatchCard } from '@/features/match/MatchCard'
 import { formatDate, relativeDays } from '@/lib/format'
@@ -95,7 +96,7 @@ export function OfferDetailPage() {
           <section className="card">
             <h2 style={{ marginBottom: 14 }}>Description</h2>
             {o.description ? (
-              <div style={{ whiteSpace: 'pre-wrap', maxWidth: '70ch' }}>{o.description}</div>
+              <Markdown text={o.description} className="md-readable" />
             ) : (
               <p className="muted">
                 No description was saved. Open the original posting to read it.

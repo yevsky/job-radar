@@ -1921,3 +1921,48 @@ table.data td {
   border-radius: var(--radius-sm);
   background: var(--surface-2);
 }
+
+/* Markdown text (offer descriptions, assistant answers) */
+.md > * + * {
+  margin-top: 10px;
+}
+.md h3,
+.md h4 {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.md h3 {
+  font-size: 1.05rem;
+}
+.md h4 {
+  font-size: 0.95rem;
+}
+.md > * + h3,
+.md > * + h4 {
+  margin-top: 18px;
+}
+.md ul,
+.md ol {
+  padding-left: 20px;
+}
+.md li + li {
+  margin-top: 4px;
+}
+.md code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-2);
+}
+.md hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.md a {
+  color: var(--focus);
+}
+.md-readable {
+  max-width: 70ch;
+}

@@ -17,6 +17,7 @@ import {
 } from '@/api/chat'
 import { getProfile } from '@/api/profile'
 import { Icon } from '@/components/Icon'
+import { Markdown } from '@/components/Markdown'
 import { MatchDetails } from '@/features/match/MatchDetails'
 import { DemoBadge, ErrorBox, Loading, PageHeader } from '@/components/ui'
 import { relativeDays } from '@/lib/format'
@@ -24,7 +25,6 @@ import { reloadTracked } from '@/lib/savedStore'
 import { useAsync } from '@/lib/useAsync'
 
 import { ActionCard } from './ActionCard'
-import { Markdown } from './markdown'
 import { PASTE_OFFER, suggestionsFor, type Suggestion } from './suggestions'
 
 const LAST_KEY = 'jobradar.chat'
