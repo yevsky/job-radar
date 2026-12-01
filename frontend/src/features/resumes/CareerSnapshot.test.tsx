@@ -73,6 +73,22 @@ describe('CareerSnapshot', () => {
     expect(screen.queryByRole('button', { name: /use as bio/i })).toBeNull()
   })
 
+  it('shows only the summary until expanded when collapsible', () => {
+    render(<CareerSnapshot resume={resume} collapsible />)
+
+    expect(screen.getByText('I am a junior Python developer.')).toBeTruthy()
+    expect(screen.queryByText('Look for junior backend roles.')).toBeNull()
+    const toggle = screen.getByRole('button', { name: 'Show the full snapshot' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+
+    fireEvent.click(toggle)
+    expect(screen.getByText('Look for junior backend roles.')).toBeTruthy()
+    expect(screen.getByText('Junior Backend Developer')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
+    expect(screen.queryByText('Look for junior backend roles.')).toBeNull()
+  })
+
   it('writes a missing snapshot on request', async () => {
     const onRegenerated = vi.fn()
     makeInsights.mockResolvedValue(resume)

@@ -309,6 +309,7 @@ function ProfileSnapshot({ onUseRole }: { onUseRole: (role: string) => void }) {
       resume={resume}
       onUseRole={onUseRole}
       picker={picker || undefined}
+      collapsible
     />
   )
 }
