@@ -1,5 +1,5 @@
 /**
- * The AI assistant (milestone 11). Conversations are stored by the backend; a change the
+ * The AI assistant. Conversations are stored by the backend; a change the
  * assistant asks for (save an offer, change a status) waits as a pending action until the
  * user confirms or cancels it. One message can ask for several changes.
  *

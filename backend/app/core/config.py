@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 30
     # True in production (HTTPS only); False lets the cookie work on http://localhost
     refresh_cookie_secure: bool = False
-    # TODO: Delete None defaults for api keys
+    # Optional: only the providers and sources in use need a key
     gemini_api_key: SecretStr | None = None
     tavily_api_key: SecretStr | None = None
     jsearch_api_key: SecretStr | None = None

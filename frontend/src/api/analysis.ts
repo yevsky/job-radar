@@ -1,7 +1,6 @@
 /**
- * AI match analysis ("How you match"). Milestone 8: planned.
+ * AI match analysis ("How you match").
  *
- * Planned contract:
  *   GET  /job-offers/{id}/analysis              -> AiAnalysis (latest) or 404 "No analysis yet"
  *   POST /job-offers/{id}/analysis {resume_id?} -> AiAnalysis (runs the model, stores the row)
  */

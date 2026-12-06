@@ -15,7 +15,7 @@ export interface NavSection {
   items: NavItem[]
 }
 
-/** Sidebar links. Add a line here when a page lands (see COMMIT_PLAN.md). */
+/** Sidebar links, grouped into sections. */
 export const navSections: NavSection[] = [
   {
     items: [

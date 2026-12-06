@@ -2,7 +2,7 @@
  * The one place that calls fetch().
  *
  * Every endpoint function in src/api/ goes through `request()` (real backend) and, for
- * endpoints the backend doesn't have yet, through `planned()` which falls back to demo data.
+ * endpoints that have demo data, through `planned()` which can fall back to it.
  */
 import { API_BASE, API_MODE, MOCK_DELAY_MS } from './config'
 import { markDemo } from './demoTracker'
@@ -157,9 +157,9 @@ export async function existing<T>(real: () => Promise<T>, mock: () => T | Promis
 }
 
 /**
- * For endpoints the backend doesn't have yet. In auto mode we try the backend first and use
- * demo data only if the route is missing (404 "Not Found" / 405), so the page starts using real
- * data the moment Yevhen merges the endpoint, with no frontend change.
+ * For endpoints with demo data. In auto mode the backend is tried first and demo data is used
+ * only if the route is missing (404 "Not Found" / 405), so a page uses real data as soon as
+ * the backend has the endpoint, with no frontend change.
  */
 export async function planned<T>(
   feature: string,

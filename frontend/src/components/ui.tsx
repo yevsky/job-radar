@@ -73,12 +73,12 @@ export function StatusBadge({ status }: { status: ApplicationStatus }) {
   )
 }
 
-/** Shows "Demo data" when a feature's endpoint isn't in the backend yet. */
+/** Shows "Demo data" when a feature's endpoint is missing from the backend. */
 export function DemoBadge({ feature }: { feature: string }) {
   const features = useDemoFeatures()
   if (!features.includes(feature)) return null
   return (
-    <span className="demo-badge" title="The backend doesn't have this endpoint yet">
+    <span className="demo-badge" title="The backend doesn't have this endpoint">
       Demo data
     </span>
   )

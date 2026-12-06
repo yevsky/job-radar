@@ -10,9 +10,8 @@ export const SOURCE_KINDS = ['search', 'browser', 'manual', 'posted'] as const
 export type SourceKind = (typeof SOURCE_KINDS)[number]
 
 /**
- * Milestone 9 statuses (planned): the backend enum has saved/applied/interview/rejected/accepted
- * and gains screening, offer and declined. A saved offer is an application with status `saved`;
- * moving it to `applied` is when the user applied.
+ * Application statuses, in pipeline order. A saved offer is an application with status
+ * `saved`; moving it to `applied` is when the user applied.
  */
 export const APPLICATION_STATUSES = [
   'saved',

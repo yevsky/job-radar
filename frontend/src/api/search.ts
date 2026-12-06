@@ -1,8 +1,8 @@
 /**
  * Backend: routers/search.py.
  * The form is position (with the level in it, e.g. "Junior Python developer"), cities,
- * country, posted within and page. Contract, technologies and level filters were dropped
- * on 2026-11-18: the sources handle them differently and the position already says it.
+ * country, posted within and page. There are no contract, technology or level filters: the
+ * sources handle them differently and the position already says it.
  */
 import { existing, planned, request } from './client'
 import type { JobOfferCreate, JobOfferRead } from './jobOffers'
@@ -36,7 +36,7 @@ export type SalaryPeriod = 'hour' | 'month' | 'year'
 
 export interface SearchResult extends JobOfferCreate {
   found_via: string
-  /** Planned, optional: what the source knows about pay and posting date (JSearch has these). */
+  /** Optional: what the source knows about pay and posting date (JSearch has these). */
   salary_min?: number | null
   salary_max?: number | null
   salary_currency?: string | null
@@ -120,7 +120,7 @@ export const getSearchUsage = () =>
   )
 
 /**
- * Planned contract: POST /search/results with a SearchResult body ->
+ * POST /search/results with a SearchResult body ->
  * JobOfferRead (201 new, 200 already known), saved with source='search' and found_via.
  */
 export const saveSearchResult = (result: SearchResult) =>
