@@ -1,3 +1,6 @@
+// Most of the frontend tests (src/**/*.test.ts(x)) were generated with the help of the
+// Claude model (Anthropic) and then reviewed, run and edited.
+
 import { fileURLToPath, URL } from 'node:url'
 
 import react from '@vitejs/plugin-react'
