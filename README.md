@@ -76,6 +76,6 @@ You need Docker (for Postgres), [uv](https://docs.astral.sh/uv/), [just](https:/
 
 ## Documentation
 
-- [Wiki](https://github.com/yevsky/job-radar-ai/wiki): setup, architecture, every feature, the API reference, testing and the development workflow
+- [docs/wiki](docs/wiki/Home.md): setup, architecture, every feature, the API reference, testing and the development workflow (also on the [GitHub wiki](https://github.com/yevsky/job-radar-ai/wiki))
 - [docs/database.md](docs/database.md): the database schema
 - [docs/git_conventions.md](docs/git_conventions.md): branches and commit messages
