@@ -1,6 +1,6 @@
 /**
- * Demo applications with a status history, plus the stats and calendar the backend will
- * compute in milestone 9. The logic here doubles as a reference for the backend service.
+ * Demo applications with a status history, plus the stats and calendar the backend
+ * computes.
  */
 import type {
   Application,

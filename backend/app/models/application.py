@@ -31,7 +31,7 @@ class Application(Base):
         ForeignKey('job_offers.id', ondelete='CASCADE'), index=True, nullable=False
     )
     status: Mapped[ApplicationStatus] = mapped_column(application_status_enum, nullable=False)
-    # Which CV was sent; becomes a foreign key when the resumes table exists (milestone 8).
+    # Which CV was sent (an id from the resumes table).
     resume_id: Mapped[int | None]
     notes: Mapped[str | None] = mapped_column(Text)
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

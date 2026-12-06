@@ -1,7 +1,6 @@
 /**
- * CVs ("resumes" table). Milestone 8: planned.
+ * CVs ("resumes" table).
  *
- * Planned contract:
  *   GET    /resumes                       -> Resume[]
  *   POST   /resumes  (multipart: file=PDF, label) -> Resume (text extracted, file not kept)
  *   POST   /resumes/{id}/apply  ResumeApply -> ProfileRead (user picked what to copy)

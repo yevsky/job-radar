@@ -1,8 +1,7 @@
 /**
- * Saved offers. Milestone 9: planned. A saved offer is an application with status `saved`;
+ * Saved offers. A saved offer is an application with status `saved`;
  * these endpoints are a shortcut over the applications table.
  *
- * Planned contract:
  *   GET    /saved-jobs                 -> SavedJob[] (newest first)
  *   POST   /saved-jobs {job_offer_id}  -> SavedJob (201; 200 if already saved)
  *   DELETE /saved-jobs/{job_offer_id}  -> 204 (an offer only you see is deleted with it)

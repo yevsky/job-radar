@@ -1,4 +1,4 @@
-"""Saving a search result fills its empty fields from the full page (issue #80)."""
+"""Saving a search result fills its empty fields from the full page."""
 
 import json
 from typing import Any

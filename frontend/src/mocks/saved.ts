@@ -1,5 +1,5 @@
 /**
- * Saved offers are applications with status `saved` (backend milestone 9). The /saved-jobs
+ * Saved offers are applications with status `saved`. The /saved-jobs
  * endpoints are a shortcut over them, so this mock reads the demo applications.
  */
 import type { SavedJob } from '@/api/savedJobs'

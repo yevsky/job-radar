@@ -74,7 +74,7 @@ export const mockResumes = {
         skills: ['Python', 'FastAPI', 'SQL', 'Linux', 'Git'],
         locations: ['Remote'],
         employment_types: ['full_time'],
-        summary: 'Demo extraction: the real one comes from the AI module (milestone 8).',
+        summary: 'Demo extraction: the real one comes from the AI module.',
       },
       extracted_with: 'fake/demo-model',
       insights: backendInsights,

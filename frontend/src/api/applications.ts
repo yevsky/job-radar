@@ -1,7 +1,6 @@
 /**
- * Applications, status history, calendar and stats. Milestone 9: planned.
+ * Applications, status history, calendar and stats.
  *
- * Planned contract:
  *   GET   /applications                          -> Application[]
  *   POST  /applications {job_offer_id, status?, resume_id?, notes?, applied_at?} -> Application
  *   PATCH /applications/{id} {status?, notes?, applied_at?, interview_at?, resume_id?} -> Application

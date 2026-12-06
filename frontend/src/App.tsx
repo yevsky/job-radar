@@ -32,7 +32,6 @@ export function App() {
           <Route path="/register" element={<RegisterPage />} />
           <Route element={<RequireAuth />}>
             <Route element={<AppLayout />}>
-              {/* One line per feature; see COMMIT_PLAN.md for the order they land in. */}
               <Route index element={<DashboardPage />} />
               <Route path="profile" element={<ProfilePage />} />
               <Route path="cvs" element={<ResumesPage />} />

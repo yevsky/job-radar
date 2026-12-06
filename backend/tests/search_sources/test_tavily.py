@@ -511,7 +511,7 @@ def test_read_row_says_why_a_result_is_hidden(found: dict[str, Any], reason: str
     assert why == reason
 
 
-# --- real titles from a Wrocław search (2026-11-23) ----------------------------------
+# --- real titles from a Wrocław search ------------- ----------------------------------
 
 
 @pytest.mark.parametrize(
