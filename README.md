@@ -66,13 +66,13 @@ You need Docker (for Postgres), [uv](https://docs.astral.sh/uv/), [just](https:/
 
 1. Copy `.env.example` to `.env`, then `docker compose up -d postgres` to start the database
 2. Copy `backend/.env.example` to `backend/.env` and fill it in (with `SEARCH_SOURCES='["fake"]'` and `AI_PROVIDER=fake` it runs without any API key)
-3. `cd backend; uv run alembic upgrade head; cd ..` to create the tables
+3. `just migrate` to create the tables
 4. `just seed` to load the demo job offers (safe to run again)
 5. Optional: `just seed-demo` for the demo account `demo@jobradar.dev` / `demo12345` with two months of history
 6. `cd frontend; npm install; cd ..`
 7. `just run` to start both servers: the app at http://localhost:5173 and the API docs at http://127.0.0.1:8000/docs
 
-`just check` runs the backend checks (Ruff, mypy, pytest) and `just frontend-check` the frontend ones.
+`just check` runs the backend checks (Ruff, mypy, pytest), `just frontend-check` the frontend ones and `just check-all` both. `just format-all` formats the whole code base. `just run-frontend-mock` starts the frontend with demo data and no backend, and `just try-ai` / `just try-analysis` send a sample posting to the AI provider set in `backend/.env`. Run `just --list` to see every recipe.
 
 ## Documentation
 
