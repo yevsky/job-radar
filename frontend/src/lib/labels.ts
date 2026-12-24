@@ -41,6 +41,8 @@ export const statusColor = (status: ApplicationStatus) => `var(--st-${status})`
 const SEARCH_SOURCE_LABELS: Record<string, string> = {
   tavily: 'Tavily (job boards)',
   jsearch: 'JSearch (Google Jobs)',
+  thejobsapi_sample: 'The Jobs API (free US sample)',
+  thejobsapi: 'The Jobs API',
   fake: 'Demo source',
 }
 

@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     tavily_api_key: SecretStr | None = None
     jsearch_api_key: SecretStr | None = None
+    thejobsapi_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
 

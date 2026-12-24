@@ -7,6 +7,7 @@ from app.search_sources.base import SearchSource
 from app.search_sources.fake import FakeSearchSource, load_demo_results
 from app.search_sources.jsearch import JSearchSource
 from app.search_sources.tavily import TavilySource
+from app.search_sources.thejobsapi import TheJobsApiSource
 
 
 def require_key(key: SecretStr | None, env_name: str) -> str:
@@ -35,6 +36,8 @@ SOURCE_FACTORIES: dict[str, Callable[[], SearchSource]] = {
     'fake': lambda: FakeSearchSource(results=load_demo_results()),
     'tavily': build_tavily,
     'jsearch': build_jsearch,
+    'thejobsapi_sample': TheJobsApiSource,
+    'thejobsapi': lambda: TheJobsApiSource(require_key(settings.thejobsapi_key, 'THEJOBSAPI_KEY')),
 }
 
 

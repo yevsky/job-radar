@@ -9,14 +9,14 @@
 | Field | Meaning | Used by |
 |---|---|---|
 | `position` | Required, up to 120 characters. The level is part of it: "Junior Python developer" | Every source |
-| `locations` | Up to 5 cities, or `Remote` | Every source (in the phrase) and the city filter |
-| `country` | Two-letter code, default `JSEARCH_COUNTRY` (`pl`) | JSearch |
+| `locations` | Up to 5 cities, or `Remote` | The city filter, plus the Tavily and JSearch queries |
+| `country` | Two-letter code, default `JSEARCH_COUNTRY` (`pl`) | JSearch and The Jobs API |
 | `posted_within` | `day`, `week` or `month` | Tavily and JSearch |
 | `page` | 1-10, for "Show more results" | JSearch |
 
 `GET /search/defaults` returns the form built from the profile: the position with the level word in front of it ("Junior Backend developer") and the preferred locations.
 
-The sources receive **only** these job fields, never personal data. The phrase they get is the position plus the cities joined with `OR`, for example `Junior Python developer Warszawa OR Remote`; the response shows it in `query`, so the user sees exactly what left the server.
+The sources receive **only** these job fields, never personal data. The phrase Tavily and JSearch get is the position plus the cities joined with `OR`, for example `Junior Python developer Warszawa OR Remote`; the response shows it in `query`, so the user sees exactly what left the server.
 
 The frontend greys out a field that none of the chosen sources uses (each source declares its `features`).
 
@@ -38,6 +38,14 @@ All sources implement one interface (`search_sources/base.py`): `search(query, l
 - Sends `country` and `date_posted` as its own filters, and `page` (10 jobs per page). A full page means the next one may have more.
 - JSearch's own experience filter is **not** used: Google Jobs rarely tags offers outside the US with experience, so it returned nothing for Poland. The level word in the phrase plus the app's own level filter do that job instead.
 - Employment types are mapped to the app's (`FULLTIME` to `full_time`, `INTERN` to `internship`, ...).
+
+### The [Jobs API](https://thejobsapi.com/) (optional)
+
+**Try with free sample jobs.** Set `SEARCH_SOURCES='["thejobsapi_sample"]'` in `backend/.env`, restart the backend and select United States in Find jobs. Search for `engineer`. The sample contains 500 US postings refreshed at midnight UTC. It never sends a key.
+
+**Connect your account.** Set `THEJOBSAPI_KEY` on the backend and use `thejobsapi` instead of `thejobsapi_sample` in the source list. Full search has a free 14-day trial, then requires a subscription. Select a country your account covers (US, CA, GB, DE or AU). The default country, Poland, is unsupported.
+
+Each search requests one page of title matches, up to `SEARCH_RESULTS_PER_SOURCE` (maximum 100). JobRadar filters cities locally. Other sources can still provide later pages. Enabling the account source uses the server's shared allowance for each search that includes it. The admin connection check requests one US result.
 
 ### Fake
 
